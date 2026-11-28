@@ -61,8 +61,6 @@ ALTER TABLE dbo.FeeCharges ADD CONSTRAINT CK_FeeCharges_Amount
     CHECK (Amount > 0);
 ALTER TABLE dbo.FeeCharges ADD CONSTRAINT CK_FeeCharges_ChargeStatus
     CHECK (ChargeStatus IN (N'Open', N'Cancelled'));
-ALTER TABLE dbo.FeeCharges ADD CONSTRAINT CK_FeeCharges_DueDate
-    CHECK (DueDate IS NULL OR DueDate >= IssuedAt);
 ALTER TABLE dbo.Payments ADD CONSTRAINT CK_Payments_Amount
     CHECK (Amount > 0);
 ALTER TABLE dbo.Payments ADD CONSTRAINT CK_Payments_PaymentStatus
@@ -75,8 +73,6 @@ ALTER TABLE dbo.LeaveRequests ADD CONSTRAINT CK_LeaveRequests_RequestStatus
     CHECK (RequestStatus IN (N'Pending', N'Approved', N'Rejected'));
 ALTER TABLE dbo.EntryExitLogs ADD CONSTRAINT CK_EntryExitLogs_EventType
     CHECK (EventType IN (N'Entry', N'Exit'));
-ALTER TABLE dbo.Departures ADD CONSTRAINT CK_Departures_DepartureDate
-    CHECK (DepartureDate <= CONVERT(date, SYSUTCDATETIME()));
 ALTER TABLE dbo.AuditLogs ADD CONSTRAINT CK_AuditLogs_OperationType
     CHECK (OperationType IN (N'INSERT', N'UPDATE', N'DELETE'));
 ALTER TABLE dbo.StaffRoleAssignments ADD CONSTRAINT CK_StaffRoleAssignments_DateRange
