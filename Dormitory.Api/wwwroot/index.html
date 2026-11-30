@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101a36">
+  <meta name="description" content="Yurt yönetimi için güvenli öğrenci, oda ve finans yönetim paneli.">
+  <title>Yurt Yönetim Sistemi</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div id="loading" class="loading-screen">
+    <div class="brand-mark">Y</div>
+    <p>Yönetim paneli hazırlanıyor</p>
+    <span class="spinner" aria-hidden="true"></span>
+  </div>
+
+  <main id="auth-screen" class="auth-screen" hidden>
+    <section class="auth-intro">
+      <div class="brand-lockup"><span class="brand-mark">Y</span><span>Yurt Yönetim Sistemi</span></div>
+      <div class="intro-copy">
+        <p class="eyebrow">KAMPÜS YAŞAMI, TEK YERDE</p>
+        <h1>Yurdunuzu daha kolay yönetin.</h1>
+        <p>Öğrenci kayıtları, oda planı ve günlük yurt operasyonları için güvenli çalışma alanı.</p>
+      </div>
+      <div class="intro-footer"><span class="status-dot"></span> Güvenli yönetici erişimi</div>
+    </section>
+    <section class="auth-panel">
+      <div class="auth-card">
+        <div class="auth-card-top"><span class="eyebrow">YÖNETİM PANELİ</span><span class="auth-emblem">✦</span></div>
+        <h2 id="auth-title">Tekrar hoş geldiniz</h2>
+        <p id="auth-subtitle" class="muted">Devam etmek için hesabınıza giriş yapın.</p>
+        <div id="connection-message" class="connection-message" hidden></div>
+        <form id="login-form" class="stack-form" data-action="login">
+          <label>Kullanıcı adı<input name="userName" autocomplete="username" required placeholder="Kullanıcı adınız"></label>
+          <label>Parola<input name="password" type="password" autocomplete="current-password" required placeholder="Parolanız"></label>
+          <button class="button button-primary button-wide" type="submit">Giriş yap <span aria-hidden="true">→</span></button>
+        </form>
+        <div id="bootstrap-wrap" hidden>
+          <div class="divider"><span>İLK KURULUM</span></div>
+          <p class="muted small">Henüz yönetici hesabı yok. Kurulum anahtarı sunucu ortam değişkeninde olmalıdır.</p>
+          <form id="bootstrap-form" class="stack-form" data-action="bootstrap">
+            <label>Kurulum anahtarı<input name="bootstrapSecret" type="password" autocomplete="off" required placeholder="Sunucu kurulum anahtarı"></label>
+            <label>Yönetici kullanıcı adı<input name="userName" autocomplete="username" minlength="3" maxlength="100" required placeholder="en az 3 karakter"></label>
+            <label>Parola<input name="password" type="password" autocomplete="new-password" minlength="12" required placeholder="en az 12 karakter"></label>
+            <button class="button button-primary button-wide" type="submit">Yönetici hesabı oluştur <span aria-hidden="true">→</span></button>
+          </form>
+        </div>
+        <p class="auth-footnote">Erişim sorunları için sistem yöneticinize başvurun.</p>
+      </div>
+      <div class="auth-copyright">© 2026 Yurt Yönetim Sistemi</div>
+    </section>
+  </main>
+
+  <div id="app-shell" class="app-shell" hidden>
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-brand"><span class="brand-mark">Y</span><div><strong>Yurt</strong><small>YÖNETİM SİSTEMİ</small></div></div>
+      <div class="nav-label">ÇALIŞMA ALANI</div>
+      <nav id="main-nav" class="main-nav" aria-label="Ana menü">
+        <button class="nav-item active" data-view="dashboard"><span class="nav-icon">⌂</span><span>Genel Bakış</span></button>
+        <button class="nav-item" data-view="students"><span class="nav-icon">♙</span><span>Öğrenciler</span></button>
+        <button class="nav-item" data-view="rooms"><span class="nav-icon">▦</span><span>Odalar ve Yataklar</span></button>
+        <button class="nav-item manager-only" data-view="assignments"><span class="nav-icon">⇄</span><span>Yatak Atamaları</span></button>
+        <button class="nav-item manager-only" data-view="departures"><span class="nav-icon">↗</span><span>Ayrılış İşlemleri</span></button>
+        <button class="nav-item finance-only" data-view="finance"><span class="nav-icon">₺</span><span>Ücret ve Ödemeler</span></button>
+        <button class="nav-item manager-only" data-view="operations"><span class="nav-icon">◷</span><span>İzin ve Hareketler</span></button>
+      </nav>
+      <div class="nav-label nav-label-lower">YÖNETİM</div>
+      <nav class="main-nav" aria-label="Yönetim menüsü">
+        <button class="nav-item" data-view="reports"><span class="nav-icon">▤</span><span>Raporlar</span></button>
+        <button class="nav-item manager-only" data-view="staff"><span class="nav-icon">♧</span><span>Personel</span></button>
+        <button class="nav-item admin-only" data-view="users"><span class="nav-icon">⚙</span><span>Kullanıcılar</span></button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="sidebar-help"><span class="help-icon">?</span><div><strong>Yardıma mı ihtiyacınız var?</strong><small>Yönetici ekibinize ulaşın</small></div><span class="help-arrow">↗</span></div>
+        <button class="profile-button" id="profile-button" type="button">
+          <span class="avatar" id="profile-avatar">Y</span>
+          <span class="profile-text"><strong id="profile-name">Kullanıcı</strong><small id="profile-role">Yönetici</small></span>
+          <span class="profile-menu">•••</span>
+        </button>
+      </div>
+    </aside>
+
+    <section class="workspace">
+      <header class="topbar">
+        <button class="mobile-menu" id="mobile-menu" aria-label="Menüyü aç">☰</button>
+        <div class="breadcrumbs"><span>Yurt Yönetimi</span><span class="crumb-separator">/</span><strong id="current-page-title">Genel Bakış</strong></div>
+        <div class="topbar-actions">
+          <div class="today-label"><span class="today-dot"></span><span id="today-date"></span></div>
+          <button class="icon-button" id="refresh-button" title="Yenile" aria-label="Yenile">↻</button>
+          <button class="top-user" id="top-user" title="Oturumu kapat"><span class="avatar avatar-small" id="top-avatar">Y</span><span id="top-user-name">Yönetici</span><span class="chevron">⌄</span></button>
+        </div>
+      </header>
+      <main id="page-content" class="page-content" tabindex="-1"></main>
+      <footer class="app-footer"><span>Yurt Yönetim Sistemi</span><span>Yönetim paneli <b>•</b> v1.0</span></footer>
+    </section>
+  </div>
+
+  <dialog id="modal" class="modal"></dialog>
+  <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+</body>
+</html>
