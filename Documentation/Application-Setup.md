@@ -47,7 +47,16 @@ try {
 }
 ```
 
-Open `http://localhost:5172`. On an empty database, enter the same one-time secret in the masked setup field, use the administrator username you chose, and enter an administrator password of at least 12 characters. The bootstrap endpoint creates the user and Admin role in one serializable transaction and signs in that account. It closes after the first user is created. Never print or save either secret. Stop the API with Ctrl+C after local work; the `finally` block clears the process environment variable.
+Open `http://localhost:5172`. On an empty database, enter the same one-time secret in the masked setup field, use the administrator username you chose, and enter an administrator password of at least 12 characters. The bootstrap endpoint creates the user and Admin role in one serializable transaction and signs in that account. It closes after the first user is created. Never print or save either secret. Immediately stop the API with Ctrl+C; the `finally` block clears the bootstrap secret.
+
+For authenticated work, restart the API in a new PowerShell window with only the database connection configured:
+
+```powershell
+$env:ConnectionStrings__DormitoryDb = 'Server=np:\\.\pipe\MSSQL$SQLEXPRESS\sql\query;Database=YurtYonetimDB;Trusted_Connection=True;Encrypt=True;TrustServerCertificate=True;'
+dotnet run --project .\Dormitory.Api\Dormitory.Api.csproj
+```
+
+The data-protection key ring persists under `Dormitory.Api/.keys`, so the setup sign-in cookie remains valid across this local restart. Keep the second API window running at `http://localhost:5172` for verification.
 
 Required local variables are `ConnectionStrings__DormitoryDb` and `Bootstrap__Secret`. Optional `DataProtection__KeysDirectory` selects another stable key-ring directory; by default keys live under `Dormitory.Api/.keys` and Windows DPAPI protects them. The named pipe example targets the default local SQL Server Express instance and does not depend on SQL Server Browser. Change the pipe name if the instance uses a different name.
 
