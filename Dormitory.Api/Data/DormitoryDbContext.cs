@@ -26,9 +26,11 @@ public sealed class DormitoryDbContext(DbContextOptions<DormitoryDbContext> opti
 
     protected override void OnModelCreating(ModelBuilder model)
     {
+        // These tables have enabled audit triggers. EF Core's SQL Server OUTPUT clause
+        // is incompatible with those triggers, so use its trigger-compatible save path.
         model.Entity<Building>(e =>
         {
-            e.ToTable("Buildings");
+            e.ToTable("Buildings", table => table.UseSqlOutputClause(false));
             e.HasKey(x => x.BuildingID);
             e.Property(x => x.BuildingName).HasMaxLength(100).IsRequired();
             e.Property(x => x.AddressLine).HasMaxLength(250);
@@ -38,7 +40,7 @@ public sealed class DormitoryDbContext(DbContextOptions<DormitoryDbContext> opti
 
         model.Entity<Room>(e =>
         {
-            e.ToTable("Rooms");
+            e.ToTable("Rooms", table => table.UseSqlOutputClause(false));
             e.HasKey(x => x.RoomID);
             e.Property(x => x.RoomNumber).HasMaxLength(20).IsRequired();
             e.Property(x => x.RoomType).HasMaxLength(30).IsRequired();
@@ -49,7 +51,7 @@ public sealed class DormitoryDbContext(DbContextOptions<DormitoryDbContext> opti
 
         model.Entity<Bed>(e =>
         {
-            e.ToTable("Beds");
+            e.ToTable("Beds", table => table.UseSqlOutputClause(false));
             e.HasKey(x => x.BedID);
             e.Property(x => x.BedNumber).HasMaxLength(20).IsRequired();
             e.HasIndex(x => new { x.RoomID, x.BedNumber }).IsUnique();
@@ -59,7 +61,7 @@ public sealed class DormitoryDbContext(DbContextOptions<DormitoryDbContext> opti
 
         model.Entity<Student>(e =>
         {
-            e.ToTable("Students");
+            e.ToTable("Students", table => table.UseSqlOutputClause(false));
             e.HasKey(x => x.StudentID);
             e.Property(x => x.StudentNumber).HasMaxLength(30).IsRequired();
             e.Property(x => x.FirstName).HasMaxLength(100).IsRequired();
@@ -79,7 +81,7 @@ public sealed class DormitoryDbContext(DbContextOptions<DormitoryDbContext> opti
 
         model.Entity<RoomAssignment>(e =>
         {
-            e.ToTable("RoomAssignments");
+            e.ToTable("RoomAssignments", table => table.UseSqlOutputClause(false));
             e.HasKey(x => x.RoomAssignmentID);
             e.Property(x => x.StartDate).HasColumnType("date");
             e.Property(x => x.EndDate).HasColumnType("date");
@@ -92,7 +94,7 @@ public sealed class DormitoryDbContext(DbContextOptions<DormitoryDbContext> opti
 
         model.Entity<FeeCharge>(e =>
         {
-            e.ToTable("FeeCharges");
+            e.ToTable("FeeCharges", table => table.UseSqlOutputClause(false));
             e.HasKey(x => x.FeeChargeID);
             e.Property(x => x.ChargeType).HasMaxLength(40).IsRequired();
             e.Property(x => x.Description).HasMaxLength(250);
@@ -106,7 +108,7 @@ public sealed class DormitoryDbContext(DbContextOptions<DormitoryDbContext> opti
 
         model.Entity<Payment>(e =>
         {
-            e.ToTable("Payments");
+            e.ToTable("Payments", table => table.UseSqlOutputClause(false));
             e.HasKey(x => x.PaymentID);
             e.Property(x => x.Amount).HasPrecision(12, 2);
             e.Property(x => x.PaymentDate).HasPrecision(0).HasDefaultValueSql("SYSUTCDATETIME()");
@@ -119,7 +121,7 @@ public sealed class DormitoryDbContext(DbContextOptions<DormitoryDbContext> opti
 
         model.Entity<PaymentAllocation>(e =>
         {
-            e.ToTable("PaymentAllocations");
+            e.ToTable("PaymentAllocations", table => table.UseSqlOutputClause(false));
             e.HasKey(x => x.PaymentAllocationID);
             e.Property(x => x.AllocatedAmount).HasPrecision(12, 2);
             e.Property(x => x.AllocatedAt).HasPrecision(0).HasDefaultValueSql("SYSUTCDATETIME()");
@@ -136,7 +138,7 @@ public sealed class DormitoryDbContext(DbContextOptions<DormitoryDbContext> opti
 
         model.Entity<LeaveRequest>(e =>
         {
-            e.ToTable("LeaveRequests");
+            e.ToTable("LeaveRequests", table => table.UseSqlOutputClause(false));
             e.HasKey(x => x.LeaveRequestID);
             e.Property(x => x.StartDate).HasPrecision(0);
             e.Property(x => x.EndDate).HasPrecision(0);
@@ -151,7 +153,7 @@ public sealed class DormitoryDbContext(DbContextOptions<DormitoryDbContext> opti
 
         model.Entity<EntryExitLog>(e =>
         {
-            e.ToTable("EntryExitLogs");
+            e.ToTable("EntryExitLogs", table => table.UseSqlOutputClause(false));
             e.HasKey(x => x.EntryExitLogID);
             e.Property(x => x.EventType).HasMaxLength(10).IsRequired();
             e.Property(x => x.EventDateTime).HasPrecision(0);
@@ -162,7 +164,7 @@ public sealed class DormitoryDbContext(DbContextOptions<DormitoryDbContext> opti
 
         model.Entity<Staff>(e =>
         {
-            e.ToTable("Staff");
+            e.ToTable("Staff", table => table.UseSqlOutputClause(false));
             e.HasKey(x => x.StaffID);
             e.Property(x => x.FirstName).HasMaxLength(100).IsRequired();
             e.Property(x => x.LastName).HasMaxLength(100).IsRequired();
@@ -172,7 +174,7 @@ public sealed class DormitoryDbContext(DbContextOptions<DormitoryDbContext> opti
 
         model.Entity<StaffJobRole>(e =>
         {
-            e.ToTable("StaffJobRoles");
+            e.ToTable("StaffJobRoles", table => table.UseSqlOutputClause(false));
             e.HasKey(x => x.JobRoleID);
             e.Property(x => x.RoleName).HasMaxLength(50).IsRequired();
             e.HasIndex(x => x.RoleName).IsUnique();
@@ -180,7 +182,7 @@ public sealed class DormitoryDbContext(DbContextOptions<DormitoryDbContext> opti
 
         model.Entity<StaffRoleAssignment>(e =>
         {
-            e.ToTable("StaffRoleAssignments");
+            e.ToTable("StaffRoleAssignments", table => table.UseSqlOutputClause(false));
             e.HasKey(x => new { x.StaffID, x.JobRoleID, x.AssignedAt });
             e.Property(x => x.AssignedAt).HasPrecision(0).HasDefaultValueSql("SYSUTCDATETIME()");
             e.Property(x => x.EndedAt).HasPrecision(0);
@@ -190,7 +192,7 @@ public sealed class DormitoryDbContext(DbContextOptions<DormitoryDbContext> opti
 
         model.Entity<AppUser>(e =>
         {
-            e.ToTable("Users");
+            e.ToTable("Users", table => table.UseSqlOutputClause(false));
             e.HasKey(x => x.UserID);
             e.Property(x => x.UserName).HasMaxLength(100).IsRequired();
             e.Property(x => x.PasswordHash).HasMaxLength(500).IsRequired();
@@ -202,7 +204,7 @@ public sealed class DormitoryDbContext(DbContextOptions<DormitoryDbContext> opti
 
         model.Entity<AppRole>(e =>
         {
-            e.ToTable("AppRoles");
+            e.ToTable("AppRoles", table => table.UseSqlOutputClause(false));
             e.HasKey(x => x.AppRoleID);
             e.Property(x => x.RoleName).HasMaxLength(40).IsRequired();
             e.HasIndex(x => x.RoleName).IsUnique();
@@ -210,7 +212,7 @@ public sealed class DormitoryDbContext(DbContextOptions<DormitoryDbContext> opti
 
         model.Entity<UserRole>(e =>
         {
-            e.ToTable("UserRoles");
+            e.ToTable("UserRoles", table => table.UseSqlOutputClause(false));
             e.HasKey(x => new { x.UserID, x.AppRoleID, x.AssignedAt });
             e.Property(x => x.AssignedAt).HasPrecision(0).HasDefaultValueSql("SYSUTCDATETIME()");
             e.Property(x => x.EndedAt).HasPrecision(0);
@@ -222,7 +224,7 @@ public sealed class DormitoryDbContext(DbContextOptions<DormitoryDbContext> opti
 
         model.Entity<Departure>(e =>
         {
-            e.ToTable("Departures");
+            e.ToTable("Departures", table => table.UseSqlOutputClause(false));
             e.HasKey(x => x.DepartureID);
             e.Property(x => x.DepartureDate).HasColumnType("date");
             e.Property(x => x.Reason).HasMaxLength(250);
