@@ -25,19 +25,31 @@ The application does not run schema scripts or migrations automatically. Run the
 
 ## Local application
 
-From the repository root, set a SQL Server connection string and a one-time first-admin secret in the PowerShell session. The example below uses Windows authentication for a local SQL Server Express instance:
+From the repository root, run the following in a PowerShell window you control. It reads your one-time bootstrap secret without echoing it, keeps it only in that PowerShell process environment while the API runs, and removes it when you stop the API. Choose the secret yourself using your password manager; do not paste it into chat, source files, or command text. This uses Windows authentication for the local SQL Server Express instance:
 
 ```powershell
-$env:ConnectionStrings__DormitoryDb = 'Server=np:\\.\pipe\MSSQL$SQLEXPRESS\sql\query;Database=YurtYonetimDB;Trusted_Connection=True;Encrypt=True;TrustServerCertificate=True;'
-$env:Bootstrap__Secret = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
-Write-Host "Enter this one-time setup secret in the browser: $env:Bootstrap__Secret"
-dotnet restore .\Dormitory.Api\Dormitory.Api.csproj
-dotnet run --project .\Dormitory.Api\Dormitory.Api.csproj
+$secretPointer = [IntPtr]::Zero
+$secureBootstrapSecret = $null
+try {
+    $env:ConnectionStrings__DormitoryDb = 'Server=np:\\.\pipe\MSSQL$SQLEXPRESS\sql\query;Database=YurtYonetimDB;Trusted_Connection=True;Encrypt=True;TrustServerCertificate=True;'
+    dotnet restore .\Dormitory.Api\Dormitory.Api.csproj
+    if ($LASTEXITCODE -ne 0) { throw 'Dependency restore failed.' }
+    $secureBootstrapSecret = Read-Host 'Enter your one-time bootstrap secret (input is hidden)' -AsSecureString
+    if ($secureBootstrapSecret.Length -eq 0) { throw 'A bootstrap secret is required.' }
+    $secretPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureBootstrapSecret)
+    $env:Bootstrap__Secret = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($secretPointer)
+    dotnet run --project .\Dormitory.Api\Dormitory.Api.csproj
+} finally {
+    if ($secretPointer -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($secretPointer) }
+    Remove-Item Env:Bootstrap__Secret -ErrorAction SilentlyContinue
+    Remove-Item Env:ConnectionStrings__DormitoryDb -ErrorAction SilentlyContinue
+    if ($null -ne $secureBootstrapSecret) { $secureBootstrapSecret.Dispose() }
+}
 ```
 
-Open `http://localhost:5172`. On an empty database, create the first administrator using the one-time secret, a username, and a password of at least 12 characters. The bootstrap endpoint closes after the first account is created. Do not place the secret in source control, application settings, or logs.
+Open `http://localhost:5172`. On an empty database, enter the same one-time secret in the masked setup field, use the administrator username you chose, and enter an administrator password of at least 12 characters. The bootstrap endpoint creates the user and Admin role in one serializable transaction and signs in that account. It closes after the first user is created. Never print or save either secret. Stop the API with Ctrl+C after local work; the `finally` block clears the process environment variable.
 
-The app reads the connection string from `ConnectionStrings__DormitoryDb` and the setup secret from `Bootstrap__Secret`. `Dormitory.Api/appsettings.example.json` shows the connection string shape; it contains no real password. The named pipe example targets the default local SQL Server Express instance and does not depend on SQL Server Browser. Change the pipe name if the instance uses a different name.
+Required local variables are `ConnectionStrings__DormitoryDb` and `Bootstrap__Secret`. Optional `DataProtection__KeysDirectory` selects another stable key-ring directory; by default keys live under `Dormitory.Api/.keys` and Windows DPAPI protects them. The named pipe example targets the default local SQL Server Express instance and does not depend on SQL Server Browser. Change the pipe name if the instance uses a different name.
 
 The local OpenAPI document is at `http://localhost:5172/openapi/v1.json`. `/health` reports that the web process is running. `/api/health` reports database readiness and returns 503 if the database is not configured or reachable.
 
