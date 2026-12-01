@@ -1,19 +1,28 @@
-const state = { user: null, status: null, view: "dashboard", staffTab: "staff", search: "", studentStatus: "" };
+const state = {
+  user: null, status: null, view: "dashboard", staffTab: "staff", search: "", studentStatus: "",
+  studentPage: 1, studentPageSize: 25, studentSort: "name", studentDirection: "asc"
+};
 const titles = {
   dashboard: "Genel Bakış", students: "Öğrenciler", rooms: "Odalar ve Yataklar", assignments: "Yatak Atamaları",
-  departures: "Ayrılış İşlemleri", finance: "Ücret ve Ödemeler", operations: "İzin ve Hareketler",
-  reports: "Raporlar", staff: "Personel", users: "Kullanıcılar"
+  departures: "Ayrılış İşlemleri", finance: "Ücret ve Ödemeler", operations: "İzin ve Hareketler", profile: "Profilim",
+  reports: "Raporlar", staff: "Personel", users: "Kullanıcılar", audit: "İşlem Geçmişi"
 };
-const roleNames = {
-  Admin: "Yönetici", "Dormitory Manager": "Yurt Müdürü", "Accounting Staff": "Muhasebe Personeli"
+const t = key => window.YurtI18n.t(key);
+const localeTag = window.YurtI18n.localeTag;
+const displayValue = (group, value) => {
+  const key = `${group}.${value}`;
+  const translated = t(key);
+  return translated === key ? value : translated;
 };
+const roleNames = Object.fromEntries(["Admin", "Dormitory Manager", "Accounting Staff"].map(role => [role, displayValue("roles", role)]));
 const page = document.querySelector("#page-content");
 const modal = document.querySelector("#modal");
 
 const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
-const money = value => new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 2 }).format(Number(value || 0));
-const date = value => value ? new Intl.DateTimeFormat("tr-TR", { dateStyle: "medium" }).format(new Date(value)) : "—";
-const dateTime = value => value ? new Intl.DateTimeFormat("tr-TR", { dateStyle: "short", timeStyle: "short" }).format(new Date(value)) : "—";
+const number = value => new Intl.NumberFormat(localeTag, { maximumFractionDigits: 1 }).format(Number(value || 0));
+const money = value => new Intl.NumberFormat(localeTag, { style: "currency", currency: "TRY", maximumFractionDigits: 2 }).format(Number(value || 0));
+const date = value => value ? new Intl.DateTimeFormat(localeTag, { dateStyle: "medium" }).format(new Date(value)) : "—";
+const dateTime = value => value ? new Intl.DateTimeFormat(localeTag, { dateStyle: "short", timeStyle: "short" }).format(new Date(value)) : "—";
 const initials = value => String(value || "Y").trim().split(/\s+/).slice(0, 2).map(part => part[0]?.toLocaleUpperCase("tr-TR") || "").join("");
 const isAdmin = () => state.user?.roles?.includes("Admin");
 const isManager = () => state.user?.roles?.some(role => ["Admin", "Dormitory Manager"].includes(role));
@@ -49,7 +58,12 @@ function toast(message, error = false) {
 }
 
 async function init() {
-  document.querySelector("#today-date").textContent = new Intl.DateTimeFormat("tr-TR", { dateStyle: "full" }).format(new Date());
+  document.documentElement.lang = "tr";
+  document.title = t("brand.title");
+  window.YurtI18n.observe(document.documentElement);
+  document.querySelectorAll("[data-i18n]").forEach(element => { element.textContent = t(element.dataset.i18n); });
+  document.querySelectorAll("[data-i18n-aria-label]").forEach(element => { element.setAttribute("aria-label", t(element.dataset.i18nAriaLabel)); });
+  document.querySelector("#today-date").textContent = new Intl.DateTimeFormat(localeTag, { dateStyle: "full" }).format(new Date());
   document.querySelector("#mobile-menu").addEventListener("click", () => document.querySelector("#sidebar").classList.toggle("open"));
   document.querySelector("#refresh-button").addEventListener("click", () => loadView(state.view));
   document.querySelector("#main-nav").addEventListener("click", event => {
@@ -61,8 +75,12 @@ async function init() {
   document.querySelector("#auth-screen").addEventListener("submit", handleSubmit);
   modal.addEventListener("submit", handleSubmit);
   modal.addEventListener("click", event => { if (event.target === modal) modal.close(); });
-  document.querySelector("#top-user").addEventListener("click", logout);
-  document.querySelector("#profile-button").addEventListener("click", logout);
+  document.addEventListener("click", event => {
+    if (!event.target.closest("[data-account-wrap]")) closeAccountMenus();
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape") closeAccountMenus();
+  });
 
   try {
     state.status = await api("/api/auth/status");
@@ -76,6 +94,15 @@ async function init() {
     state.status = { databaseConfigured: false, databaseConnected: false };
     showAuth(error.message || "Uygulama servisine ulaşılamıyor.");
   }
+}
+
+function closeAccountMenus() {
+  document.querySelectorAll("[data-account-wrap]").forEach(wrapper => {
+    const menu = wrapper.querySelector(".account-dropdown");
+    const button = wrapper.querySelector("[data-account-toggle]");
+    if (menu) menu.hidden = true;
+    button?.setAttribute("aria-expanded", "false");
+  });
 }
 
 function showAuth(extraMessage = "") {
@@ -129,13 +156,14 @@ async function logout() {
   try { await api("/api/auth/logout", { method: "POST" }); } catch { /* The cookie may already have expired. */ }
   state.user = null;
   state.view = "dashboard";
+  page.replaceChildren();
   showAuth();
 }
 
 async function loadView(view) {
   if (view === "finance" && !isFinance()) view = "dashboard";
   if (["assignments", "departures", "operations", "staff"].includes(view) && !isManager()) view = "dashboard";
-  if (view === "users" && !isAdmin()) view = "dashboard";
+  if (["users", "audit"].includes(view) && !isAdmin()) view = "dashboard";
   state.view = view;
   document.querySelectorAll("[data-view]").forEach(node => node.classList.toggle("active", node.dataset.view === view));
   document.querySelector("#current-page-title").textContent = titles[view] || titles.dashboard;
@@ -143,6 +171,7 @@ async function loadView(view) {
   page.innerHTML = `<div class="empty-state"><span class="spinner" aria-hidden="true"></span><strong>Bilgiler yükleniyor</strong></div>`;
   try {
     switch (view) {
+      case "profile": await renderProfile(); break;
       case "students": await renderStudents(); break;
       case "rooms": await renderRooms(); break;
       case "assignments": await renderAssignments(); break;
@@ -152,6 +181,7 @@ async function loadView(view) {
       case "reports": await renderReports(); break;
       case "staff": await renderStaff(); break;
       case "users": await renderUsers(); break;
+      case "audit": await renderAudit(); break;
       default: await renderDashboard(); break;
     }
   } catch (error) {
@@ -168,73 +198,127 @@ const table = (headers, rows, emptyText = "Gösterilecek kayıt yok.") => rows.l
   : empty("Henüz kayıt bulunmuyor", emptyText);
 const statusPill = status => {
   const className = ({ Active: "", Inactive: "neutral", Suspended: "warning", Departed: "danger", Open: "warning", Cancelled: "neutral", Recorded: "", Voided: "danger", Pending: "warning", Approved: "", Rejected: "danger", Entry: "", Exit: "warning" })[status] ?? "neutral";
-  const label = ({ Active: "Aktif", Inactive: "Pasif", Suspended: "Askıda", Departed: "Ayrıldı", Open: "Açık", Cancelled: "İptal", Recorded: "Kaydedildi", Voided: "İptal", Pending: "Bekliyor", Approved: "Onaylandı", Rejected: "Reddedildi", Entry: "Giriş", Exit: "Çıkış" })[status] || status || "—";
+  const label = status ? displayValue("statuses", status) : "—";
   return `<span class="status-pill ${className}">${esc(label)}</span>`;
 };
 const personName = value => `${value?.firstName || ""} ${value?.lastName || ""}`.trim() || "—";
 
 async function renderDashboard() {
   const summary = await api("/api/summary");
-  let recent = [];
-  if (isManager()) {
-    try { recent = (await api("/api/assignments/?history=false&page=1&pageSize=5")).items || []; } catch { recent = []; }
-  }
   const pct = Math.min(100, Math.max(0, Number(summary.occupancyPercent || 0)));
-  const actions = [
-    ...(isManager() ? [{ type: "student", icon: "♙", title: "Yeni öğrenci", hint: "Kayıt oluştur" }, { type: "assignment", icon: "⇄", title: "Yatak ata", hint: "Yerleşim işlemi" }] : []),
-    ...(isFinance() ? [{ type: "fee", icon: "₺", title: "Ücret kaydı", hint: "Yeni borç ekle" }] : []),
-    { type: "room", icon: "▦", title: "Oda ekle", hint: "Yatak kapasitesi" }
-  ];
-  const rows = recent.map(item => `<tr><td><div class="table-name"><span class="mini-avatar">${esc(initials(item.studentName))}</span><span><strong>${esc(item.studentName)}</strong><br><small>${esc(item.studentNumber)}</small></span></div></td><td>${esc(item.room)}</td><td>${date(item.startDate)}</td><td>${item.endDate ? statusPill("Inactive") : statusPill("Active")}</td></tr>`);
-  page.innerHTML = `${heading("Genel Bakış", "Yurt operasyonlarınızın güncel özeti.")}
-    <section class="metric-grid">
-      ${metric("Aktif öğrenci", summary.activeStudents, "♙", "blue", "Kayıt durumu aktif")}
-      ${metric("Yatak doluluğu", `${summary.occupiedBeds} / ${summary.activeBeds}`, "▦", "teal", `${summary.availableBeds} yatak uygun`)}
-      ${metric("Doluluk oranı", `%${pct.toLocaleString("tr-TR")}`, "◉", "orange", "Aktif yatak kapasitesi")}
-      ${metric("Açık bakiye", money(summary.outstandingBalance), "₺", "red", `${summary.pendingLeaves} bekleyen izin`)}
-    </section>
-    <section class="dashboard-grid">
-      <div class="panel"><div class="panel-header"><div><h2 class="panel-title">Yatak doluluk durumu</h2><p class="panel-subtitle">Aktif yatakların güncel kullanım oranı</p></div><button class="text-link" data-view="rooms">Oda planı →</button></div>
-        <div class="panel-body"><div class="occupancy-summary"><div class="donut" style="--occupancy:${pct}%"><div class="donut-hole"><strong>%${pct.toLocaleString("tr-TR")}</strong><small>DOLULUK</small></div></div><div class="occupancy-data"><div class="legend-row"><span class="legend-dot"></span> Dolu yatak <strong>${summary.occupiedBeds}</strong></div><div class="legend-row"><span class="legend-dot gray"></span> Boş yatak <strong>${summary.availableBeds}</strong></div><div class="legend-row"><span>Toplam kapasite</span><strong>${summary.activeBeds}</strong></div></div></div>
-          <div class="quick-actions">${actions.map(x => `<button class="quick-action" data-open="${x.type}"><span class="quick-icon">${x.icon}</span><span><strong>${esc(x.title)}</strong><small>${esc(x.hint)}</small></span></button>`).join("")}</div>
+  if (!summary.hasOperationalData) {
+    const actions = isManager()
+      ? `${openButton("building", t("dashboard.addBuilding"), "+")} ${openButton("student", t("dashboard.addStudent"), "+")}`
+      : "";
+    page.innerHTML = `${heading(t("dashboard.title"), t("dashboard.description"))}
+      <section class="dashboard-empty panel">
+        <span class="empty-icon dashboard-empty-icon">⌂</span>
+        <p class="section-eyebrow">YURT YÖNETİMİ</p>
+        <h2>${t("dashboard.emptyTitle")}</h2>
+        <p>${t("dashboard.emptyDescription")}</p>
+        <div class="heading-actions">${actions}</div>
+      </section>`;
+    return;
+  }
+
+  const recentStudents = summary.recentRegistrations || [];
+  const studentRows = recentStudents.map(student => `<tr>
+    <td><div class="table-name"><span class="mini-avatar">${esc(initials(personName(student)))}</span><span><strong>${esc(personName(student))}</strong><br><small>${esc(student.studentNumber)}</small></span></div></td>
+    <td>${date(student.createdAt)}</td><td>${statusPill(student.studentStatus || "Active")}</td>
+  </tr>`);
+  const movementRows = (summary.recentMovements || []).map(item => `<tr>
+    <td><div class="table-name"><span class="mini-avatar">${esc(initials(item.studentName))}</span><span><strong>${esc(item.studentName)}</strong><br><small>${esc(item.studentNumber)}</small></span></div></td>
+    <td>${statusPill(item.eventType)}</td><td>${dateTime(item.eventDateTime)}</td>
+  </tr>`);
+  const operationRows = (summary.recentOperations || []).map(item => {
+    const tableName = displayValue("auditTables", item.tableName);
+    const operation = displayValue("auditOperations", item.operationType);
+    return `<tr><td>${esc(tableName)}</td><td>${esc(operation)}</td><td>${esc(item.recordID)}</td><td>${dateTime(item.changedAt)}</td></tr>`;
+  });
+  const studentMetric = metric(t("dashboard.students"), number(summary.totalStudents), "♙", "blue",
+    `${number(summary.activeStudents)} ${t("dashboard.activeStudents")} · ${number(summary.inactiveStudents)} ${t("dashboard.inactiveStudents")}`);
+  const roomMetric = metric(t("dashboard.rooms"), number(summary.totalRooms), "▦", "teal",
+    `${number(summary.activeRooms)} ${t("dashboard.activeRooms")}`);
+  const bedMetric = metric(t("dashboard.beds"), number(summary.totalBeds), "⌑", "orange",
+    `${number(summary.occupiedBeds)} ${t("dashboard.occupiedBeds")} · ${number(summary.availableBeds)} ${t("dashboard.emptyBeds")}`);
+  const occupancyMetric = metric(t("dashboard.occupancy"), `%${number(pct)}`, "◉", "blue",
+    `${number(summary.occupiedBeds)} / ${number(summary.activeBeds)} ${t("dashboard.beds").toLocaleLowerCase(localeTag)}`);
+  const financialMetrics = summary.financeAvailable ? `
+    ${metric(t("dashboard.collected"), money(summary.totalPayments), "₺", "teal", `${number(summary.paymentCount)} kayıtlı ödeme`)}
+    ${metric(t("dashboard.outstanding"), money(summary.outstandingBalance), "◷", "red", `${money(summary.overdueBalance)} ${t("dashboard.overdue").toLocaleLowerCase(localeTag)} · ${number(summary.overdueCount)} ücret`)}` : "";
+
+  page.innerHTML = `${heading(t("dashboard.title"), t("dashboard.description"))}
+    <section class="metric-grid dashboard-metrics">${studentMetric}${roomMetric}${bedMetric}${occupancyMetric}${financialMetrics}</section>
+    ${summary.financeAvailable ? "" : `<p class="dashboard-permission-note">${t("dashboard.financeRestricted")}</p>`}
+    <section class="dashboard-grid dashboard-panels">
+      <div class="panel"><div class="panel-header"><div><h2 class="panel-title">${t("dashboard.occupancy")}</h2><p class="panel-subtitle">${t("dashboard.activeRooms")} ve ${t("dashboard.beds").toLocaleLowerCase(localeTag)}</p></div><button class="text-link" data-view="rooms">Oda planı →</button></div>
+        <div class="panel-body">${summary.activeBeds > 0 ? `<div class="occupancy-summary"><div class="donut" style="--occupancy:${pct}%"><div class="donut-hole"><strong>%${number(pct)}</strong><small>DOLULUK</small></div></div><div class="occupancy-data"><div class="legend-row"><span class="legend-dot"></span>${t("dashboard.occupiedBeds")}<strong>${number(summary.occupiedBeds)}</strong></div><div class="legend-row"><span class="legend-dot gray"></span>${t("dashboard.emptyBeds")}<strong>${number(summary.availableBeds)}</strong></div><div class="legend-row"><span>${t("dashboard.beds")}</span><strong>${number(summary.activeBeds)}</strong></div></div></div>` : empty(t("dashboard.noBeds"), t("dashboard.noBeds"))}
+          ${isManager() ? `<div class="quick-actions">${openButton("student", t("dashboard.addStudent"), "+")}${openButton("room", "Oda ekle", "+")}</div>` : ""}
         </div>
       </div>
-      <div class="panel"><div class="panel-header"><div><h2 class="panel-title">Son yatak atamaları</h2><p class="panel-subtitle">Şu anda yurtta kalan öğrenciler</p></div>${isManager() ? `<button class="text-link" data-view="assignments">Tümünü gör →</button>` : ""}</div>
-        ${isManager() ? table(["ÖĞRENCİ", "ODA / YATAK", "BAŞLANGIÇ", "DURUM"], rows, "Henüz aktif yatak ataması yok.") : `<div class="panel-body">${empty("Yurt özeti hazır", "Öğrenci ve kapasite bilgileri güncel.")}</div>`}
+      <div class="panel"><div class="panel-header"><div><h2 class="panel-title">${t("dashboard.recentStudents")}</h2><p class="panel-subtitle">En son oluşturulan öğrenci kayıtları</p></div><button class="text-link" data-view="students">Tüm öğrenciler →</button></div>
+        ${recentStudents.length ? table(["ÖĞRENCİ", t("dashboard.registrationDate"), "DURUM"], studentRows, t("dashboard.noStudents")) : `<div class="panel-body">${empty(t("dashboard.noStudents"), t("dashboard.noStudents"))}</div>`}
       </div>
+      ${isManager() ? `<div class="panel"><div class="panel-header"><div><h2 class="panel-title">${t("dashboard.recentMovements")}</h2><p class="panel-subtitle">Son öğrenci giriş ve çıkış hareketleri</p></div><button class="text-link" data-view="operations">Hareketleri görüntüle →</button></div>
+        ${movementRows.length ? table(["ÖĞRENCİ", "HAREKET", t("dashboard.time")], movementRows, t("dashboard.noMovements")) : `<div class="panel-body">${empty(t("dashboard.noMovements"), t("dashboard.noMovements"))}</div>`}
+      </div>` : ""}
+      ${isAdmin() ? `<div class="panel"><div class="panel-header"><div><h2 class="panel-title">${t("dashboard.recentOperations")}</h2><p class="panel-subtitle">Denetim geçmişindeki son değişiklikler</p></div><button class="text-link" data-view="audit">İşlem geçmişi →</button></div>
+        ${operationRows.length ? table([t("dashboard.record"), t("dashboard.operation"), "Kayıt no", t("dashboard.time")], operationRows, t("dashboard.noOperations")) : `<div class="panel-body">${empty(t("dashboard.noOperations"), t("dashboard.noOperations"))}</div>`}
+      </div>` : ""}
     </section>`;
 }
 
 function metric(label, value, icon, color, foot) {
-  return `<article class="metric-card"><div class="metric-head"><span>${esc(label)}</span><span class="metric-icon ${color}">${icon}</span></div><div class="metric-value data-value">${esc(value)}</div><div class="metric-foot">${esc(foot)}</div></article>`;
+  const display = typeof value === "number" ? number(value) : value;
+  return `<article class="metric-card"><div class="metric-head"><span>${esc(label)}</span><span class="metric-icon ${color}">${icon}</span></div><div class="metric-value data-value">${esc(display)}</div><div class="metric-foot">${esc(foot)}</div></article>`;
 }
 
 async function renderStudents() {
-  const query = new URLSearchParams({ page: "1", pageSize: "100" });
+  const query = new URLSearchParams({
+    page: String(state.studentPage), pageSize: String(state.studentPageSize),
+    sortBy: state.studentSort === "name" ? "name" : state.studentSort,
+    sortDirection: state.studentSort === "name" ? state.studentDirection : "desc"
+  });
   if (state.search) query.set("search", state.search);
   if (state.studentStatus) query.set("status", state.studentStatus);
   const response = await api(`/api/students/?${query}`);
   const rows = response.items.map(student => `<tr>
-    <td><div class="table-name"><span class="mini-avatar">${esc(initials(personName(student)))}</span><span><strong>${esc(personName(student))}</strong><br><small>${esc(student.studentNumber)}</small></span></div></td>
+    <td><div class="table-name"><span class="mini-avatar">${esc(initials(personName(student)))}</span><span><button class="table-name-link" type="button" data-view-student="${student.studentID}">${esc(personName(student))}</button><br><small>${esc(student.studentNumber)}</small></span></div></td>
     <td>${esc(student.room || "Atanmamış")}</td><td>${esc(student.email || "—")}</td><td>${date(student.admissionDate)}</td>
-    <td>${statusPill(student.studentStatus)}</td><td>${isManager() ? `<div class="table-actions"><button class="button button-secondary button-small" data-edit-student="${student.studentID}">Düzenle</button></div>` : ""}</td>
+    <td>${statusPill(student.studentStatus)}</td><td><div class="table-actions"><button class="button button-quiet button-small" data-view-student="${student.studentID}">${t("students.details")}</button>${isManager() && student.studentStatus !== "Departed" ? `<button class="button button-secondary button-small" data-edit-student="${student.studentID}">Düzenle</button>` : ""}</div></td>
   </tr>`);
   const actions = isManager() ? openButton("student", "Öğrenci ekle") : "";
+  const pageCount = Math.max(1, Math.ceil(response.total / response.pageSize));
+  const start = response.total === 0 ? 0 : ((response.page - 1) * response.pageSize) + 1;
+  const end = Math.min(response.page * response.pageSize, response.total);
+  const noResults = state.search || state.studentStatus
+    ? empty(t("students.noMatches"), "Arama ve durum filtresini değiştirebilirsiniz.")
+    : `<div class="empty-state"><span class="empty-icon">♙</span><strong>${t("common.noRecords")}</strong><p>${t("students.addFirst")}</p>${isManager() ? openButton("student", "Öğrenci ekle") : ""}</div>`;
   page.innerHTML = `${heading("Öğrenciler", "Öğrenci kayıtlarını, durumları ve mevcut oda bilgilerini yönetin.", actions)}
-    <div class="toolbar"><div class="toolbar-left"><input id="student-search" class="search-input" value="${esc(state.search)}" placeholder="Ad, numara veya e-posta ara" aria-label="Öğrenci ara"><select id="student-status" class="filter-select"><option value="">Tüm durumlar</option><option value="Active" ${state.studentStatus === "Active" ? "selected" : ""}>Aktif</option><option value="Inactive" ${state.studentStatus === "Inactive" ? "selected" : ""}>Pasif</option><option value="Suspended" ${state.studentStatus === "Suspended" ? "selected" : ""}>Askıda</option><option value="Departed" ${state.studentStatus === "Departed" ? "selected" : ""}>Ayrıldı</option></select></div><div class="toolbar-right"><span class="muted small">${response.total} öğrenci</span></div></div>
-    <section class="panel">${table(["ÖĞRENCİ", "ODA / YATAK", "E-POSTA", "KAYIT TARİHİ", "DURUM", ""], rows, "Arama veya filtreyi değiştirin.")}</section>`;
-  document.querySelector("#student-search").addEventListener("input", debounce(event => { state.search = event.target.value; renderStudents(); }, 250));
-  document.querySelector("#student-status").addEventListener("change", event => { state.studentStatus = event.target.value; renderStudents(); });
+    <div class="toolbar"><div class="toolbar-left"><input id="student-search" class="search-input" value="${esc(state.search)}" placeholder="Ad, numara veya e-posta ara" aria-label="Öğrenci ara"><select id="student-status" class="filter-select" aria-label="Öğrenci durumuna göre filtrele"><option value="">Tüm durumlar</option><option value="Active" ${state.studentStatus === "Active" ? "selected" : ""}>Aktif</option><option value="Inactive" ${state.studentStatus === "Inactive" ? "selected" : ""}>Pasif</option><option value="Suspended" ${state.studentStatus === "Suspended" ? "selected" : ""}>Askıda</option><option value="Departed" ${state.studentStatus === "Departed" ? "selected" : ""}>Ayrıldı</option></select>
+      <select id="student-sort" class="filter-select" aria-label="Sıralama"><option value="name-asc" ${state.studentSort === "name" && state.studentDirection === "asc" ? "selected" : ""}>${t("students.sortNameAsc")}</option><option value="name-desc" ${state.studentSort === "name" && state.studentDirection === "desc" ? "selected" : ""}>${t("students.sortNameDesc")}</option><option value="number-desc" ${state.studentSort === "number" ? "selected" : ""}>${t("students.sortNumber")}</option><option value="admission-desc" ${state.studentSort === "admission" ? "selected" : ""}>${t("students.sortAdmission")}</option></select></div><div class="toolbar-right"><span class="muted small">${number(response.total)} öğrenci</span></div></div>
+    <section class="panel">${rows.length ? `<div class="table-wrap"><table><thead><tr>${["ÖĞRENCİ", "ODA / YATAK", "E-POSTA", "KAYIT TARİHİ", "DURUM", ""].map(x => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>` : noResults}
+      ${response.total > 0 ? `<div class="pagination"><span>${number(start)}–${number(end)} / ${number(response.total)}</span><div class="pagination-controls"><button class="button button-secondary button-small" data-student-page="${response.page - 1}" ${response.page <= 1 ? "disabled" : ""}>${t("students.previous")}</button><span>${t("students.page")} ${number(response.page)} ${t("students.of")} ${number(pageCount)}</span><button class="button button-secondary button-small" data-student-page="${response.page + 1}" ${response.page >= pageCount ? "disabled" : ""}>${t("students.next")}</button></div></div>` : ""}
+    </section>`;
+  document.querySelector("#student-search").addEventListener("input", debounce(event => { state.search = event.target.value; state.studentPage = 1; renderStudents(); }, 250));
+  document.querySelector("#student-status").addEventListener("change", event => { state.studentStatus = event.target.value; state.studentPage = 1; renderStudents(); });
+  document.querySelector("#student-sort").addEventListener("change", event => {
+    const [sort, direction] = event.target.value.split("-");
+    state.studentSort = sort;
+    state.studentDirection = direction;
+    state.studentPage = 1;
+    renderStudents();
+  });
 }
 
 async function renderRooms() {
   const [buildings, rooms] = await Promise.all([api("/api/buildings/"), api("/api/rooms/")]);
   const actions = isManager() ? `${openButton("building", "Bina ekle", "+")} ${openButton("room", "Oda ekle", "+")} ${openButton("bed", "Yatak ekle", "+")}` : "";
-  const cards = rooms.map(room => `<article class="room-card"><div class="room-card-top"><div><h2 class="room-name">${esc(room.roomNumber)} <span class="muted">· ${esc(room.roomType)}</span></h2><p class="room-meta">${esc(room.buildingName)}${room.floorNumber === null ? "" : ` · ${esc(room.floorNumber)}. kat`}</p></div><span class="room-capacity">${room.occupied} / ${room.capacity} dolu</span></div>
+  const cards = rooms.map(room => `<article class="room-card"><div class="room-card-top"><div><h2 class="room-name">${esc(room.roomNumber)} <span class="muted">· ${esc(room.roomType)}</span></h2><p class="room-meta">${esc(room.buildingName)}${room.floorNumber === null ? "" : ` · ${number(room.floorNumber)}. kat`}</p></div><span class="room-capacity">${number(room.occupied)} / ${number(room.capacity)} dolu</span></div>
     <div class="bed-list">${room.beds.map(bed => `<span class="bed-chip ${!bed.isActive ? "inactive" : bed.student ? "occupied" : ""}">${esc(bed.bedNumber)}<small>${bed.student ? esc(`${bed.student.firstName} ${bed.student.lastName}`) : bed.isActive ? "Boş" : "Pasif"}</small></span>`).join("") || `<span class="muted small">Bu odada yatak tanımlanmamış.</span>`}</div>
     <div style="margin-top:14px">${statusPill(room.isActive ? "Active" : "Inactive")}</div></article>`);
   page.innerHTML = `${heading("Odalar ve Yataklar", "Bina, oda ve yatak kapasitesini tek görünümde takip edin.", actions)}
-    <div class="toolbar"><span class="muted small">${buildings.length} bina · ${rooms.length} oda</span><span class="muted small">Kapasite yatak sayısından hesaplanır</span></div>
+    <div class="toolbar"><span class="muted small">${number(buildings.length)} bina · ${number(rooms.length)} oda</span><span class="muted small">Kapasite yatak sayısından hesaplanır</span></div>
     <section class="room-card-grid">${cards.join("") || empty("Henüz oda eklenmemiş", "Önce bir bina, ardından oda ve yatak ekleyin.")}</section>`;
 }
 
@@ -244,7 +328,7 @@ async function renderAssignments() {
   ]);
   const rows = response.items.map(item => `<tr><td><div class="table-name"><span class="mini-avatar">${esc(initials(item.studentName))}</span><span><strong>${esc(item.studentName)}</strong><br><small>${esc(item.studentNumber)}</small></span></div></td><td>${esc(item.room)}</td><td>${date(item.startDate)}</td><td>${item.endDate ? date(item.endDate) : "—"}</td><td>${item.endDate ? statusPill("Inactive") : statusPill("Active")}</td></tr>`);
   page.innerHTML = `${heading("Yatak Atamaları", "Yeni atama aynı gün oda değişimini destekler; geçmiş kayıtlar korunur.", openButton("assignment", "Yatak ata"))}
-    <div class="toolbar"><span class="muted small">${response.total} atama kaydı</span><span class="muted small">${students.items.length} aktif öğrenci · ${beds.filter(x => x.isActive).length} aktif yatak</span></div>
+    <div class="toolbar"><span class="muted small">${number(response.total)} atama kaydı</span><span class="muted small">${number(students.items.length)} aktif öğrenci · ${number(beds.filter(x => x.isActive).length)} aktif yatak</span></div>
     <section class="panel">${table(["ÖĞRENCİ", "ODA / YATAK", "BAŞLANGIÇ", "BİTİŞ", "DURUM"], rows, "Yeni yatak ataması ekleyebilirsiniz.")}</section>`;
 }
 
@@ -252,7 +336,7 @@ async function renderDepartures() {
   const [students, departures] = await Promise.all([api("/api/students/?page=1&pageSize=100"), api("/api/departures/")]);
   const rows = departures.map(item => `<tr><td><strong>${esc(item.studentName)}</strong><br><small>${esc(item.studentNumber)}</small></td><td>${date(item.departureDate)}</td><td>${esc(item.reason || "—")}</td><td>${dateTime(item.processedAt)}</td><td>${statusPill("Departed")}</td></tr>`);
   page.innerHTML = `${heading("Ayrılış İşlemleri", "Ayrılış, yatak geçmişi ve öğrenci durumu tek işlemde güncellenir.", openButton("departure", "Ayrılış kaydet"))}
-    <div class="toolbar"><span class="muted small">${departures.length} ayrılış kaydı</span><span class="muted small">${students.items.filter(x => x.studentStatus !== "Departed").length} işlem yapılabilir öğrenci</span></div>
+    <div class="toolbar"><span class="muted small">${number(departures.length)} ayrılış kaydı</span><span class="muted small">${number(students.items.filter(x => x.studentStatus !== "Departed").length)} işlem yapılabilir öğrenci</span></div>
     <section class="panel">${table(["ÖĞRENCİ", "AYRILIŞ TARİHİ", "NEDEN", "İŞLEM ZAMANI", "DURUM"], rows, "Henüz ayrılış kaydı bulunmuyor.")}</section>`;
 }
 
@@ -261,7 +345,7 @@ async function renderFinance() {
     api("/api/finance/summary"), api("/api/finance/charges?page=1&pageSize=100"), api("/api/finance/payments?page=1&pageSize=100")
   ]);
   const chargeRows = charges.items.map(item => `<tr><td><strong>${esc(item.studentName)}</strong><br><small>${esc(item.studentNumber)}</small></td><td>${esc(item.chargeType)}</td><td>${date(item.issuedAt)}</td><td>${money(item.amount)}</td><td>${money(item.allocated)}</td><td><strong>${money(item.balance)}</strong></td><td>${statusPill(item.chargeStatus)}</td><td>${item.chargeStatus === "Open" && item.allocated === 0 ? `<button class="button button-danger button-small" data-cancel-charge="${item.feeChargeID}">İptal</button>` : ""}</td></tr>`);
-  const paymentRows = payments.items.map(item => `<tr><td><strong>${esc(item.studentName)}</strong><br><small>${esc(item.studentNumber)}</small></td><td>${dateTime(item.paymentDate)}</td><td>${esc(item.paymentMethod)}</td><td>${money(item.amount)}</td><td>${money(item.allocated)}</td><td>${money(item.remaining)}</td><td>${statusPill(item.paymentStatus)}</td><td><div class="table-actions"><button class="button button-quiet button-small" data-allocate="${item.paymentID}" ${item.remaining <= 0 || item.paymentStatus !== "Recorded" ? "disabled" : ""}>Tahsis et</button>${item.paymentStatus === "Recorded" && item.allocated === 0 ? `<button class="button button-danger button-small" data-void-payment="${item.paymentID}">İptal</button>` : ""}</div></td></tr>`);
+  const paymentRows = payments.items.map(item => `<tr><td><strong>${esc(item.studentName)}</strong><br><small>${esc(item.studentNumber)}</small></td><td>${dateTime(item.paymentDate)}</td><td>${esc(displayValue("paymentMethods", item.paymentMethod))}</td><td>${money(item.amount)}</td><td>${money(item.allocated)}</td><td>${money(item.remaining)}</td><td>${statusPill(item.paymentStatus)}</td><td><div class="table-actions"><button class="button button-quiet button-small" data-allocate="${item.paymentID}" ${item.remaining <= 0 || item.paymentStatus !== "Recorded" ? "disabled" : ""}>Tahsis et</button>${item.paymentStatus === "Recorded" && item.allocated === 0 ? `<button class="button button-danger button-small" data-void-payment="${item.paymentID}">İptal</button>` : ""}</div></td></tr>`);
   page.innerHTML = `${heading("Ücret ve Ödemeler", "Ücretleri, tahsilatları ve kalan bakiyeleri takip edin.", `${openButton("fee", "Ücret ekle")} ${openButton("payment", "Ödeme kaydet")}`)}
     <section class="metric-grid">
       ${metric("Açık ücret", summary.openCharges, "▤", "blue", "İptal edilmemiş borç kaydı")}
@@ -278,7 +362,7 @@ async function renderOperations() {
   const leaveRows = leaves.map(item => `<tr><td><strong>${esc(item.studentName)}</strong><br><small>${esc(item.studentNumber)}</small></td><td>${dateTime(item.startDate)}</td><td>${dateTime(item.endDate)}</td><td>${esc(item.reason || "—")}</td><td>${statusPill(item.requestStatus)}</td><td>${item.requestStatus === "Pending" ? `<button class="button button-quiet button-small" data-review-leave="${item.leaveRequestID}" data-decision="Approved">Onayla</button> <button class="button button-danger button-small" data-review-leave="${item.leaveRequestID}" data-decision="Rejected">Reddet</button>` : ""}</td></tr>`);
   const movementRows = movements.map(item => `<tr><td><strong>${esc(item.studentName)}</strong><br><small>${esc(item.studentNumber)}</small></td><td>${statusPill(item.eventType)}</td><td>${dateTime(item.eventDateTime)}</td><td>${esc(item.notes || "—")}</td></tr>`);
   page.innerHTML = `${heading("İzin ve Hareketler", "İzin taleplerini değerlendirin, giriş ve çıkış sırasını kaydedin.", `${openButton("leave", "İzin ekle")} ${openButton("movement", "Hareket kaydet")}`)}
-    <div class="panel" style="margin-bottom:15px"><div class="panel-header"><div><h2 class="panel-title">İzin talepleri</h2><p class="panel-subtitle">Bekleyen talepleri onaylayın veya reddedin</p></div><span class="muted small">${leaves.filter(x => x.requestStatus === "Pending").length} bekliyor</span></div>${table(["ÖĞRENCİ", "BAŞLANGIÇ", "BİTİŞ", "NEDEN", "DURUM", "İŞLEM"], leaveRows, "Henüz izin talebi yok.")}</div>
+    <div class="panel" style="margin-bottom:15px"><div class="panel-header"><div><h2 class="panel-title">İzin talepleri</h2><p class="panel-subtitle">Bekleyen talepleri onaylayın veya reddedin</p></div><span class="muted small">${number(leaves.filter(x => x.requestStatus === "Pending").length)} bekliyor</span></div>${table(["ÖĞRENCİ", "BAŞLANGIÇ", "BİTİŞ", "NEDEN", "DURUM", "İŞLEM"], leaveRows, "Henüz izin talebi yok.")}</div>
     <div class="panel"><div class="panel-header"><div><h2 class="panel-title">Öğrenci giriş / çıkışları</h2><p class="panel-subtitle">Giriş ve çıkış kayıtları sıralı olarak doğrulanır</p></div></div>${table(["ÖĞRENCİ", "HAREKET", "ZAMAN", "NOT"], movementRows, "Henüz hareket kaydı yok.")}</div>`;
 }
 
@@ -287,7 +371,7 @@ async function renderReports() {
   const allRooms = occupancy.flatMap(x => x.rooms.map(room => ({ ...room, building: x.building })));
   const bars = allRooms.map(room => {
     const percent = room.capacity ? Math.round(room.occupied * 100 / room.capacity) : 0;
-    return `<div class="bar-row"><span>${esc(room.building)} / ${esc(room.roomNumber)}</span><div class="bar-track"><div class="bar-fill" style="width:${percent}%"></div></div><strong>${room.occupied} / ${room.capacity}</strong></div>`;
+    return `<div class="bar-row"><span>${esc(room.building)} / ${esc(room.roomNumber)}</span><div class="bar-track"><div class="bar-fill" style="width:${percent}%"></div></div><strong>${number(room.occupied)} / ${number(room.capacity)}</strong></div>`;
   });
   page.innerHTML = `${heading("Raporlar", "Doluluk ve operasyon verilerini hızlıca inceleyin.")}
     <section class="grid-two">
@@ -295,7 +379,7 @@ async function renderReports() {
       <div class="panel"><div class="panel-header"><div><h2 class="panel-title">Kapasite özeti</h2><p class="panel-subtitle">Aktif yataklar üzerinden</p></div></div><div class="panel-body">${occupancy.map(building => {
         const capacity = building.rooms.reduce((sum, room) => sum + room.capacity, 0);
         const occupied = building.rooms.reduce((sum, room) => sum + room.occupied, 0);
-        return `<div class="legend-row" style="padding:10px 0;border-bottom:1px solid #f0f1f5"><span class="legend-dot"></span>${esc(building.building)}<strong>${occupied} / ${capacity}</strong></div>`;
+        return `<div class="legend-row" style="padding:10px 0;border-bottom:1px solid #f0f1f5"><span class="legend-dot"></span>${esc(building.building)}<strong>${number(occupied)} / ${number(capacity)}</strong></div>`;
       }).join("") || empty("Bina bulunamadı", "Bina ekleyerek başlayın.")}</div></div>
       ${finance ? `<div class="panel"><div class="panel-header"><div><h2 class="panel-title">Finans özeti</h2><p class="panel-subtitle">Açık ücret ve tahsilat</p></div></div><div class="panel-body"><div class="legend-row" style="padding:10px 0">Kalan bakiye<strong>${money(finance.outstanding)}</strong></div><div class="legend-row" style="padding:10px 0">Tahsil edilen<strong>${money(finance.collected)}</strong></div></div></div>` : ""}
     </section>`;
@@ -310,16 +394,99 @@ async function renderStaff() {
 
 async function renderUsers() {
   const users = await api("/api/admin/users");
-  const rows = users.map(user => `<tr><td><div class="table-name"><span class="mini-avatar">${esc(initials(user.userName))}</span><span><strong>${esc(user.userName)}</strong><br><small>${user.staffID ? `Personel #${user.staffID}` : "Personel bağlantısı yok"}</small></span></div></td><td>${user.roles.map(role => `<span class="status-pill neutral" style="margin-right:4px">${esc(roleNames[role] || role)}</span>`).join("") || "—"}</td><td>${date(user.createdAt)}</td><td>${dateTime(user.lastLoginAt)}</td><td>${statusPill(user.isActive ? "Active" : "Inactive")}</td><td><div class="table-actions"><button class="button button-secondary button-small" data-edit-user-roles="${user.userID}" data-roles="${esc(JSON.stringify(user.roles))}">Roller</button><button class="button button-quiet button-small" data-toggle-user="${user.userID}" data-active="${user.isActive}">${user.isActive ? "Devre dışı" : "Etkinleştir"}</button></div></td></tr>`);
+  const rows = users.map(user => `<tr><td><div class="table-name"><span class="mini-avatar">${esc(initials(user.userName))}</span><span><strong>${esc(user.userName)}</strong><br><small>${user.staffID ? `Personel #${number(user.staffID)}` : "Personel bağlantısı yok"}</small></span></div></td><td>${user.roles.map(role => `<span class="status-pill neutral" style="margin-right:4px">${esc(roleNames[role] || role)}</span>`).join("") || "—"}</td><td>${date(user.createdAt)}</td><td>${dateTime(user.lastLoginAt)}</td><td>${statusPill(user.isActive ? "Active" : "Inactive")}</td><td><div class="table-actions"><button class="button button-secondary button-small" data-edit-user-roles="${user.userID}" data-roles="${esc(JSON.stringify(user.roles))}">Roller</button><button class="button button-quiet button-small" data-toggle-user="${user.userID}" data-active="${user.isActive}">${user.isActive ? "Devre dışı" : "Etkinleştir"}</button></div></td></tr>`);
   page.innerHTML = `${heading("Kullanıcılar", "Giriş hesapları ve uygulama yetkilerini yönetin.", openButton("user", "Kullanıcı ekle"))}
     <div class="inline-note" style="margin-bottom:13px">Yönetici, Yurt Müdürü ve Muhasebe Personeli rolleri sunucu tarafında kontrol edilir. Parolalar güvenli biçimde özetlenir; parola değeri hiçbir zaman listelenmez.</div>
     <section class="panel">${table(["HESAP", "ROLLER", "OLUŞTURULMA", "SON GİRİŞ", "DURUM", ""], rows, "Kullanıcı hesabı oluşturabilirsiniz.")}</section>`;
 }
 
+async function renderAudit() {
+  const entries = await api("/api/admin/audit?limit=100");
+  const rows = entries.map(item => `<tr><td>${esc(displayValue("auditTables", item.tableName))}</td>
+    <td>${esc(displayValue("auditOperations", item.operationType))}</td><td>${esc(item.recordID)}</td>
+    <td>${dateTime(item.changedAt)}</td><td>${item.changedBy ? number(item.changedBy) : "—"}</td></tr>`);
+  page.innerHTML = `${heading("İşlem Geçmişi", "Sistemdeki son kayıt değişiklikleri. Hassas alan değerleri bu listede gösterilmez.")}
+    <section class="panel">${table(["KAYIT TÜRÜ", "İŞLEM", "KAYIT NO", "TARİH VE SAAT", "KULLANICI NO"], rows, "Henüz denetim kaydı bulunmuyor.")}</section>`;
+}
+
+async function renderProfile() {
+  const profile = await api("/api/auth/profile");
+  page.innerHTML = `${heading(t("account.profileTitle"), t("account.profileDescription"), `<button class="button button-primary" data-account-action="settings">${t("account.settings")}</button>`)}
+    <section class="profile-layout">
+      <article class="panel profile-card">
+        <div class="profile-card-identity"><span class="avatar profile-large-avatar">${esc(initials(profile.userName))}</span><div><h2>${esc(profile.userName)}</h2><p>${esc((profile.roles || []).map(role => roleNames[role] || role).join(" · ") || "Personel")}</p></div></div>
+        <dl class="profile-details">
+          <div><dt>${t("account.username")}</dt><dd>${esc(profile.userName)}</dd></div>
+          <div><dt>${t("account.email")}</dt><dd>${esc(profile.email || t("account.noEmail"))}</dd></div>
+          <div><dt>${t("account.roles")}</dt><dd>${(profile.roles || []).map(role => `<span class="status-pill neutral">${esc(roleNames[role] || role)}</span>`).join(" ") || "—"}</dd></div>
+          <div><dt>${t("account.createdAt")}</dt><dd>${dateTime(profile.createdAt)}</dd></div>
+        </dl>
+      </article>
+      <article class="panel"><div class="panel-header"><div><h2 class="panel-title">${t("account.permissions")}</h2><p class="panel-subtitle">Etkin rollerinize göre belirlenir.</p></div></div>
+        <div class="permission-list">${(profile.permissions || []).map(permission => `<div class="permission-row"><span class="permission-check" aria-hidden="true">✓</span><span>${esc(displayValue("permissions", permission))}</span></div>`).join("") || empty(t("common.noRecords"), "")}</div>
+      </article>
+    </section>`;
+}
+
+async function renderStudentDetails(id) {
+  try {
+    const student = await api(`/api/students/${id}`);
+    const assignments = (student.assignments || []).map(item => `<tr><td>${esc(item.room || "—")}</td><td>${date(item.startDate)}</td><td>${item.endDate ? date(item.endDate) : statusPill("Active")}</td></tr>`);
+    modal.innerHTML = `<header class="modal-header"><div><p class="section-eyebrow">${t("students.studentDetails")}</p><h2>${esc(personName(student))}</h2><p>${esc(student.studentNumber)}</p></div><button class="modal-close" type="button" data-close aria-label="${t("common.close")}">×</button></header>
+      <div class="student-detail-body">
+        <div class="student-detail-summary">${statusPill(student.studentStatus)}<span>${t("dashboard.registrationDate")}: ${date(student.admissionDate)}</span></div>
+        <dl class="detail-grid">
+          <div><dt>E-posta</dt><dd>${esc(student.email || "—")}</dd></div><div><dt>Telefon</dt><dd>${esc(student.phoneNumber || "—")}</dd></div>
+          <div><dt>Doğum tarihi</dt><dd>${date(student.dateOfBirth)}</dd></div><div><dt>Uyruk</dt><dd>${esc(student.nationality || "—")}</dd></div>
+          <div><dt>${t("students.charges")}</dt><dd>${number(student.chargeCount)}</dd></div><div><dt>${t("students.payments")}</dt><dd>${number(student.paymentCount)}</dd></div>
+        </dl>
+        <h3>${t("students.roomHistory")}</h3>
+        ${assignments.length ? `<div class="table-wrap"><table><thead><tr><th>ODA / YATAK</th><th>BAŞLANGIÇ</th><th>BİTİŞ / DURUM</th></tr></thead><tbody>${assignments.join("")}</tbody></table></div>` : empty(t("students.noAssignments"), "")}
+        <div class="form-actions"><button class="button button-secondary" type="button" data-close>${t("common.close")}</button>${isManager() && student.studentStatus !== "Departed" ? `<button class="button button-primary" type="button" data-detail-edit="${student.studentID}">Düzenle</button>` : ""}</div>
+      </div>`;
+    modal.querySelectorAll("[data-close]").forEach(button => button.addEventListener("click", () => modal.close()));
+    modal.querySelector("[data-detail-edit]")?.addEventListener("click", event => {
+      const studentId = Number(event.currentTarget.dataset.detailEdit);
+      modal.close();
+      openForm("student", studentId);
+    });
+    modal.showModal();
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
 async function handleClick(event) {
+  const accountToggle = event.target.closest("[data-account-toggle]");
+  if (accountToggle) {
+    const wrapper = accountToggle.closest("[data-account-wrap]");
+    const menu = wrapper?.querySelector(".account-dropdown");
+    const shouldOpen = Boolean(menu?.hidden);
+    closeAccountMenus();
+    if (menu && shouldOpen) {
+      menu.hidden = false;
+      accountToggle.setAttribute("aria-expanded", "true");
+    }
+    return;
+  }
+  const accountAction = event.target.closest("[data-account-action]");
+  if (accountAction) {
+    const action = accountAction.dataset.accountAction;
+    closeAccountMenus();
+    if (action === "logout") return logout();
+    if (action === "settings") return openForm("account-settings");
+    if (action === "profile") return loadView("profile");
+  }
   const view = event.target.closest("[data-view]");
   if (view) return loadView(view.dataset.view);
   if (event.target.closest("[data-reload]")) return loadView(state.view);
+  const studentPage = event.target.closest("[data-student-page]");
+  if (studentPage) {
+    state.studentPage = Number(studentPage.dataset.studentPage);
+    return renderStudents();
+  }
+  const studentDetails = event.target.closest("[data-view-student]");
+  if (studentDetails) return renderStudentDetails(Number(studentDetails.dataset.viewStudent));
   const open = event.target.closest("[data-open]");
   if (open) return openForm(open.dataset.open);
   const editStudent = event.target.closest("[data-edit-student]");
@@ -372,7 +539,12 @@ async function handleSubmit(event) {
   if (submit) { submit.disabled = true; submit.dataset.label = submit.textContent; submit.textContent = "Kaydediliyor…"; }
   try {
     await performAction(action, data, form);
-    if (form.closest("dialog")?.open) modal.close();
+    if (["login", "bootstrap"].includes(action))
+      form.querySelectorAll('input[type="password"]').forEach(input => { input.value = ""; });
+    if (form.closest("dialog")?.open) {
+      form.querySelectorAll('input[type="password"]').forEach(input => { input.value = ""; });
+      modal.close();
+    }
     toast(successMessage(action));
     if (["login", "bootstrap"].includes(action)) return;
     await loadView(state.view);
@@ -384,7 +556,7 @@ async function handleSubmit(event) {
 }
 
 async function performAction(action, data, form) {
-  const body = JSON.stringify(data);
+  const body = action === "account-password" ? "" : JSON.stringify(data);
   const optional = value => value === "" ? null : value;
   switch (action) {
     case "login": {
@@ -429,6 +601,14 @@ async function performAction(action, data, form) {
       await api(`/api/admin/users/${data.userID}/roles`, { method: "PUT", body: JSON.stringify({ roles }) });
       return;
     }
+    case "account-password": {
+      if (data.newPassword !== data.newPasswordConfirmation) throw new Error(t("account.passwordMismatch"));
+      await api("/api/auth/password", {
+        method: "PUT",
+        body: JSON.stringify({ currentPassword: data.currentPassword, newPassword: data.newPassword })
+      });
+      return;
+    }
     default: throw new Error("Bu işlem tanımlı değil.");
   }
 }
@@ -437,7 +617,7 @@ function successMessage(action) {
   return ({ login: "Giriş başarılı.", bootstrap: "Yönetici hesabı oluşturuldu.", "student-create": "Öğrenci kaydedildi.", "student-update": "Öğrenci bilgileri güncellendi.",
     "building-create": "Bina eklendi.", "room-create": "Oda eklendi.", "bed-create": "Yatak eklendi.", "assignment-create": "Yatak ataması kaydedildi.",
     "departure-create": "Ayrılış işlemi tamamlandı.", "fee-create": "Ücret kaydı oluşturuldu.", "payment-create": "Ödeme kaydedildi.", "allocation-create": "Ödeme tahsis edildi.",
-    "leave-create": "İzin kaydı oluşturuldu.", "movement-create": "Hareket kaydı eklendi.", "staff-create": "Personel kaydedildi.", "user-create": "Kullanıcı hesabı oluşturuldu.", "user-roles": "Kullanıcı rolleri güncellendi." })[action] || "İşlem tamamlandı.";
+    "leave-create": "İzin kaydı oluşturuldu.", "movement-create": "Hareket kaydı eklendi.", "staff-create": "Personel kaydedildi.", "user-create": "Kullanıcı hesabı oluşturuldu.", "user-roles": "Kullanıcı rolleri güncellendi.", "account-password": t("account.passwordUpdated") })[action] || "İşlem tamamlandı.";
 }
 
 async function openForm(type, id = null, selectedRoles = []) {
@@ -540,10 +720,14 @@ function renderForm(type, refs, id, selectedRoles) {
       body = `<input type="hidden" name="userID" value="${id}"><div class="role-options">${roleInputs}</div><div class="inline-note" style="margin-top:12px">En az bir rol seçin. Son etkin yönetici rolü kaldırılamaz.</div>`;
       break;
     }
+    case "account-settings":
+      title = t("account.passwordTitle"); subtitle = t("account.passwordDescription"); action = "account-password";
+      body = `<div class="stack-form">${field(t("account.currentPassword"), "currentPassword", "", "password", true, "autocomplete=current-password")}${field(t("account.newPassword"), "newPassword", "", "password", true, "minlength=12 autocomplete=new-password")}${field(t("account.repeatPassword"), "newPasswordConfirmation", "", "password", true, "minlength=12 autocomplete=new-password")}<p class="form-help">${t("account.passwordHint")}</p></div>`;
+      break;
   }
 
   modal.innerHTML = `<header class="modal-header"><div><h2>${esc(title)}</h2><p>${esc(subtitle)}</p></div><button class="modal-close" type="button" data-close aria-label="Kapat">×</button></header>
-    <form class="modal-form" data-action="${action}">${body}<div class="form-actions"><button class="button button-secondary" type="button" data-close>Vazgeç</button><button class="button button-primary" type="submit">Kaydet</button></div></form>`;
+    <form class="modal-form" data-action="${action}" autocomplete="off">${body}<div class="form-actions"><button class="button button-secondary" type="button" data-close>Vazgeç</button><button class="button button-primary" type="submit">${action === "account-password" ? t("account.savePassword") : "Kaydet"}</button></div></form>`;
   if (type === "user" || type === "user-roles") {
     const css = document.createElement("style");
     css.textContent = ".role-options{display:flex;flex-wrap:wrap;gap:8px;margin-top:15px}.role-option{display:flex;align-items:center;gap:7px;padding:8px 10px;border:1px solid #e6e9f1;border-radius:9px;background:#fafbfe;font-size:10px}.role-option input{width:auto;margin:0;accent-color:#526cf0}";

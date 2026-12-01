@@ -126,7 +126,11 @@ app.UseExceptionHandler(error => error.Run(async context =>
         type = "about:blank",
         title = workflowFailure ? "İşlem kuralı uygulanamadı" : status == StatusCodes.Status409Conflict ? "Veri kaydı çakışması" : "Beklenmeyen sunucu hatası",
         status,
-        detail = workflowFailure || app.Environment.IsDevelopment() ? exception?.GetBaseException().Message : "İşlem tamamlanamadı. Günlükleri kontrol edin.",
+        detail = workflowFailure
+            ? exception?.GetBaseException().Message
+            : status == StatusCodes.Status409Conflict
+                ? "İşlem mevcut bir kayıtla çakışıyor. Bilgileri kontrol edip yeniden deneyin."
+                : "İşlem tamamlanamadı. Lütfen daha sonra yeniden deneyin.",
         traceId = context.TraceIdentifier
     });
 }));

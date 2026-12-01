@@ -12,34 +12,102 @@ public static class DormitoryEndpoints
     {
         var api = app.MapGroup("/api").RequireAuthorization();
 
-        api.MapGet("/summary", async Task<IResult> (DormitoryDbContext db, CancellationToken ct) =>
+        api.MapGet("/summary", async Task<IResult> (DormitoryDbContext db, HttpContext http, CancellationToken ct) =>
         {
             var today = DateOnly.FromDateTime(DateTime.Today);
+            var totalStudents = await db.Students.CountAsync(ct);
             var activeStudents = await db.Students.CountAsync(x => x.StudentStatus == "Active", ct);
-            var activeBeds = await db.Beds.CountAsync(x => x.IsActive && x.Room!.IsActive, ct);
-            var occupiedBeds = await db.RoomAssignments.CountAsync(x => x.EndDate == null && x.Student!.StudentStatus == "Active", ct);
+            var totalBuildings = await db.Buildings.CountAsync(ct);
+            var totalRooms = await db.Rooms.CountAsync(ct);
+            var activeRooms = await db.Rooms.CountAsync(x => x.IsActive && x.Building!.IsActive, ct);
+            var totalBeds = await db.Beds.CountAsync(ct);
+            var activeBeds = await db.Beds.CountAsync(x => x.IsActive && x.Room!.IsActive && x.Room.Building!.IsActive, ct);
+            var occupiedBeds = await db.RoomAssignments.Where(x => x.EndDate == null && x.Student!.StudentStatus == "Active"
+                    && x.Bed!.IsActive && x.Bed.Room!.IsActive && x.Bed.Room.Building!.IsActive)
+                .Select(x => x.BedID).Distinct().CountAsync(ct);
             var pendingLeaves = await db.LeaveRequests.CountAsync(x => x.RequestStatus == "Pending", ct);
-            var openCharges = await db.FeeCharges.Where(x => x.ChargeStatus == "Open")
-                .Select(x => new { x.Amount, Allocated = x.Allocations.Sum(a => (decimal?)a.AllocatedAmount) ?? 0m })
-                .ToListAsync(ct);
-            var outstanding = openCharges.Sum(x => Math.Max(0m, x.Amount - x.Allocated));
             var arrivals = await db.RoomAssignments.CountAsync(x => x.StartDate == today, ct);
+            var recentRegistrations = await db.Students.AsNoTracking()
+                .OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.StudentID).Take(5)
+                .Select(x => new { x.StudentID, x.StudentNumber, x.FirstName, x.LastName, x.StudentStatus, x.AdmissionDate, x.CreatedAt })
+                .ToListAsync(ct);
+
+            object[] recentMovements = [];
+            if (http.User.IsInRole("Admin") || http.User.IsInRole("Dormitory Manager"))
+            {
+                recentMovements = (await db.EntryExitLogs.AsNoTracking().Include(x => x.Student)
+                    .OrderByDescending(x => x.EventDateTime).ThenByDescending(x => x.EntryExitLogID).Take(5)
+                    .Select(x => new
+                    {
+                        x.EntryExitLogID, x.EventType, x.EventDateTime,
+                        studentName = x.Student!.FirstName + " " + x.Student.LastName,
+                        studentNumber = x.Student.StudentNumber
+                    }).ToListAsync(ct)).Cast<object>().ToArray();
+            }
+
+            var financeAvailable = http.User.IsInRole("Admin") || http.User.IsInRole("Accounting Staff");
+            decimal? outstandingBalance = null;
+            decimal? totalPayments = null;
+            int? paymentCount = null;
+            decimal? overdueBalance = null;
+            int? overdueCount = null;
+            if (financeAvailable)
+            {
+                var openCharges = await db.FeeCharges.Where(x => x.ChargeStatus == "Open")
+                    .Select(x => new { x.Amount, x.DueDate, Allocated = x.Allocations.Sum(a => (decimal?)a.AllocatedAmount) ?? 0m })
+                    .ToListAsync(ct);
+                outstandingBalance = openCharges.Sum(x => Math.Max(0m, x.Amount - x.Allocated));
+                totalPayments = await db.Payments.AsNoTracking().Where(x => x.PaymentStatus == "Recorded")
+                    .SumAsync(x => (decimal?)x.Amount, ct) ?? 0m;
+                paymentCount = await db.Payments.CountAsync(x => x.PaymentStatus == "Recorded", ct);
+                var overdue = openCharges.Where(x => x.DueDate < today)
+                    .Select(x => Math.Max(0m, x.Amount - x.Allocated)).Where(x => x > 0m).ToArray();
+                overdueBalance = overdue.Sum();
+                overdueCount = overdue.Length;
+            }
+
+            var hasOperationalData = totalStudents > 0 || totalBuildings > 0 || totalRooms > 0 || totalBeds > 0
+                || pendingLeaves > 0 || arrivals > 0 || recentMovements.Length > 0;
+            object[] recentOperations = [];
+            if (http.User.IsInRole("Admin"))
+            {
+                recentOperations = (await db.AuditLogs.AsNoTracking()
+                    .OrderByDescending(x => x.ChangedAt).ThenByDescending(x => x.AuditLogID).Take(8)
+                    .Select(x => new { x.AuditLogID, x.TableName, x.RecordID, x.OperationType, x.ChangedAt })
+                    .ToListAsync(ct)).Cast<object>().ToArray();
+            }
 
             return Results.Ok(new
             {
+                totalStudents,
                 activeStudents,
+                inactiveStudents = totalStudents - activeStudents,
+                totalBuildings,
+                totalRooms,
+                activeRooms,
+                totalBeds,
                 activeBeds,
                 occupiedBeds,
                 availableBeds = Math.Max(0, activeBeds - occupiedBeds),
                 occupancyPercent = activeBeds == 0 ? 0 : Math.Round(occupiedBeds * 100d / activeBeds, 1),
                 pendingLeaves,
-                outstandingBalance = outstanding,
+                outstandingBalance,
+                totalPayments,
+                paymentCount,
+                overdueBalance,
+                overdueCount,
+                financeAvailable,
+                recentRegistrations,
+                recentMovements,
+                recentOperations,
+                hasOperationalData,
                 assignmentsToday = arrivals
             });
         });
 
         var students = api.MapGroup("/students");
         students.MapGet("/", async Task<IResult> (string? search, string? status, int page, int pageSize,
+            string? sortBy, string? sortDirection,
             DormitoryDbContext db, CancellationToken ct) =>
         {
             page = Math.Max(1, page);
@@ -55,7 +123,19 @@ public static class DormitoryEndpoints
             }
 
             var total = await query.CountAsync(ct);
-            var records = await query.OrderBy(x => x.LastName).ThenBy(x => x.FirstName)
+            var descending = string.Equals(sortDirection, "desc", StringComparison.OrdinalIgnoreCase);
+            query = (sortBy?.ToLowerInvariant(), descending) switch
+            {
+                ("number", false) => query.OrderBy(x => x.StudentNumber),
+                ("number", true) => query.OrderByDescending(x => x.StudentNumber),
+                ("admission", false) => query.OrderBy(x => x.AdmissionDate).ThenBy(x => x.StudentID),
+                ("admission", true) => query.OrderByDescending(x => x.AdmissionDate).ThenByDescending(x => x.StudentID),
+                ("created", false) => query.OrderBy(x => x.CreatedAt).ThenBy(x => x.StudentID),
+                ("created", true) => query.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.StudentID),
+                (_, false) => query.OrderBy(x => x.LastName).ThenBy(x => x.FirstName).ThenBy(x => x.StudentID),
+                _ => query.OrderByDescending(x => x.LastName).ThenByDescending(x => x.FirstName).ThenByDescending(x => x.StudentID)
+            };
+            var records = await query
                 .Skip((page - 1) * pageSize).Take(pageSize)
                 .Include(x => x.Assignments.Where(a => a.EndDate == null))
                     .ThenInclude(a => a.Bed).ThenInclude(b => b!.Room).ThenInclude(r => r!.Building)
@@ -107,9 +187,11 @@ public static class DormitoryEndpoints
             AddOptionalLength(errors, "email", request.Email, 254);
             AddOptionalLength(errors, "phoneNumber", request.PhoneNumber, 30);
             if (request.AdmissionDate == default) errors["admissionDate"] = ["Kayıt tarihi gereklidir."];
-            if (!IsStudentStatus(request.StudentStatus)) errors["studentStatus"] = ["Durum Active, Inactive veya Suspended olmalıdır."];
+            if (!IsStudentStatus(request.StudentStatus)) errors["studentStatus"] = ["Öğrenci durumu Aktif, Pasif veya Askıda olmalıdır."];
             if (request.Email is not null && request.Email.Length > 0 && !request.Email.Contains('@')) errors["email"] = ["Geçerli bir e-posta adresi girin."];
             if (errors.Count > 0) return Results.ValidationProblem(errors);
+            if (await db.Students.AnyAsync(x => x.StudentNumber == request.StudentNumber!.Trim(), ct))
+                return Results.Conflict(new { title = "Bu öğrenci numarası başka bir öğrenci tarafından kullanılıyor." });
 
             var student = new Student
             {
@@ -135,8 +217,11 @@ public static class DormitoryEndpoints
             AddRequired(errors, "lastName", request.LastName, 100);
             AddOptionalLength(errors, "email", request.Email, 254);
             AddOptionalLength(errors, "phoneNumber", request.PhoneNumber, 30);
-            if (!IsStudentStatus(request.StudentStatus)) errors["studentStatus"] = ["Durum Active, Inactive veya Suspended olmalıdır."];
+            if (!IsStudentStatus(request.StudentStatus)) errors["studentStatus"] = ["Öğrenci durumu Aktif, Pasif veya Askıda olmalıdır."];
+            if (request.Email is not null && request.Email.Length > 0 && !request.Email.Contains('@')) errors["email"] = ["Geçerli bir e-posta adresi girin."];
             if (errors.Count > 0) return Results.ValidationProblem(errors);
+            if (await db.Students.AnyAsync(x => x.StudentID != id && x.StudentNumber == request.StudentNumber!.Trim(), ct))
+                return Results.Conflict(new { title = "Bu öğrenci numarası başka bir öğrenci tarafından kullanılıyor." });
 
             student.StudentNumber = request.StudentNumber!.Trim();
             student.FirstName = request.FirstName!.Trim();

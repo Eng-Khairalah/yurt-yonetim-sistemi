@@ -120,7 +120,7 @@ public static class OperationsEndpoints
             DormitoryDbContext db, HttpContext http, CancellationToken ct) =>
         {
             if (request.RequestStatus is not ("Approved" or "Rejected"))
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["requestStatus"] = ["Karar Approved veya Rejected olmalıdır."] });
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["requestStatus"] = ["Karar Onayla veya Reddet olmalıdır."] });
             var record = await db.LeaveRequests.SingleOrDefaultAsync(x => x.LeaveRequestID == id, ct);
             if (record is null) return Results.NotFound();
             if (record.RequestStatus != "Pending") return Results.Conflict(new { title = "Yalnızca bekleyen izinler incelenebilir." });
@@ -150,7 +150,7 @@ public static class OperationsEndpoints
             HttpContext http, CancellationToken ct) =>
         {
             if (request.StudentID <= 0 || request.EventType is not ("Entry" or "Exit"))
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["event"] = ["Öğrenci seçin ve Entry veya Exit kaydedin."] });
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["event"] = ["Öğrenci seçin ve Giriş veya Çıkış kaydedin."] });
             var parameters = new[]
             {
                 new SqlParameter("@StudentID", SqlDbType.Int) { Value = request.StudentID },

@@ -1,6 +1,7 @@
 namespace Dormitory.Api.Contracts;
 
 public sealed record LoginRequest(string? UserName, string? Password);
+public sealed record ChangePasswordRequest(string? CurrentPassword, string? NewPassword);
 public sealed record BootstrapRequest(string? BootstrapSecret, string? UserName, string? Password);
 public sealed record StudentRequest(string? StudentNumber, string? FirstName, string? LastName,
     DateOnly? DateOfBirth, string? Nationality, DateOnly AdmissionDate, string? Email, string? PhoneNumber,

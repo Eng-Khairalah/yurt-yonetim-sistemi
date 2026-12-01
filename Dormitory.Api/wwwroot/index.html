@@ -7,6 +7,7 @@
   <meta name="description" content="Yurt yönetimi için güvenli öğrenci, oda ve finans yönetim paneli.">
   <title>Yurt Yönetim Sistemi</title>
   <link rel="stylesheet" href="/styles.css">
+  <script src="/i18n.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -71,14 +72,23 @@
         <button class="nav-item" data-view="reports"><span class="nav-icon">▤</span><span>Raporlar</span></button>
         <button class="nav-item manager-only" data-view="staff"><span class="nav-icon">♧</span><span>Personel</span></button>
         <button class="nav-item admin-only" data-view="users"><span class="nav-icon">⚙</span><span>Kullanıcılar</span></button>
+        <button class="nav-item admin-only" data-view="audit"><span class="nav-icon">◷</span><span>İşlem Geçmişi</span></button>
       </nav>
       <div class="sidebar-bottom">
         <div class="sidebar-help"><span class="help-icon">?</span><div><strong>Yardıma mı ihtiyacınız var?</strong><small>Yönetici ekibinize ulaşın</small></div><span class="help-arrow">↗</span></div>
-        <button class="profile-button" id="profile-button" type="button">
+        <div class="account-menu-wrap sidebar-account" data-account-wrap>
+        <button class="profile-button" id="profile-button" type="button" data-account-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Profil menüsünü aç" data-i18n-aria-label="account.menu">
           <span class="avatar" id="profile-avatar">Y</span>
           <span class="profile-text"><strong id="profile-name">Kullanıcı</strong><small id="profile-role">Yönetici</small></span>
-          <span class="profile-menu">•••</span>
+          <span class="profile-menu" aria-hidden="true">⌄</span>
         </button>
+          <div class="account-dropdown" role="menu" hidden>
+            <button type="button" role="menuitem" data-account-action="profile" data-i18n="account.profile">Profilim</button>
+            <button type="button" role="menuitem" data-account-action="settings" data-i18n="account.settings">Hesap Ayarları</button>
+            <div class="dropdown-separator"></div>
+            <button type="button" role="menuitem" class="dropdown-logout" data-account-action="logout" data-i18n="account.logout">Çıkış Yap</button>
+          </div>
+        </div>
       </div>
     </aside>
 
@@ -89,7 +99,15 @@
         <div class="topbar-actions">
           <div class="today-label"><span class="today-dot"></span><span id="today-date"></span></div>
           <button class="icon-button" id="refresh-button" title="Yenile" aria-label="Yenile">↻</button>
-          <button class="top-user" id="top-user" title="Oturumu kapat"><span class="avatar avatar-small" id="top-avatar">Y</span><span id="top-user-name">Yönetici</span><span class="chevron">⌄</span></button>
+          <div class="account-menu-wrap top-account" data-account-wrap>
+            <button class="top-user" id="top-user" type="button" data-account-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Profil menüsünü aç" data-i18n-aria-label="account.menu"><span class="avatar avatar-small" id="top-avatar">Y</span><span id="top-user-name">Yönetici</span><span class="chevron" aria-hidden="true">⌄</span></button>
+            <div class="account-dropdown" role="menu" hidden>
+              <button type="button" role="menuitem" data-account-action="profile" data-i18n="account.profile">Profilim</button>
+              <button type="button" role="menuitem" data-account-action="settings" data-i18n="account.settings">Hesap Ayarları</button>
+              <div class="dropdown-separator"></div>
+              <button type="button" role="menuitem" class="dropdown-logout" data-account-action="logout" data-i18n="account.logout">Çıkış Yap</button>
+            </div>
+          </div>
         </div>
       </header>
       <main id="page-content" class="page-content" tabindex="-1"></main>

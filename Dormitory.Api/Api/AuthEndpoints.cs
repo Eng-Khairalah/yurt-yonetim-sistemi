@@ -130,6 +130,56 @@ public static class AuthEndpoints
             roles = http.User.FindAll(System.Security.Claims.ClaimTypes.Role).Select(x => x.Value).ToArray()
         })).RequireAuthorization();
 
+        group.MapGet("/profile", async (DormitoryDbContext db, HttpContext http, CancellationToken ct) =>
+        {
+            var user = await db.Users.AsNoTracking().Include(x => x.UserRoles).ThenInclude(x => x.Role)
+                .SingleOrDefaultAsync(x => x.UserID == http.User.UserId(), ct);
+            if (user is null) return Results.NotFound();
+
+            var roles = user.UserRoles.Where(x => x.EndedAt is null)
+                .Select(x => x.Role!.RoleName).Distinct().ToArray();
+            var email = user.StaffID.HasValue
+                ? await db.Staff.AsNoTracking().Where(x => x.StaffID == user.StaffID.Value)
+                    .Select(x => x.Email).SingleOrDefaultAsync(ct)
+                : null;
+            var permissions = new HashSet<string>(StringComparer.Ordinal)
+            {
+                "dashboard.view", "students.view", "rooms.view", "reports.view", "account.manage"
+            };
+            if (roles.Contains("Admin") || roles.Contains("Dormitory Manager"))
+                permissions.UnionWith(["students.manage", "rooms.manage", "assignments.manage", "departures.manage", "operations.manage", "staff.manage"]);
+            if (roles.Contains("Admin") || roles.Contains("Accounting Staff"))
+                permissions.Add("finance.manage");
+            if (roles.Contains("Admin"))
+                permissions.UnionWith(["users.manage", "audit.view"]);
+
+            return Results.Ok(new
+            {
+                user.UserID, user.UserName, email, roles, user.CreatedAt,
+                permissions = permissions.OrderBy(x => x).ToArray()
+            });
+        }).RequireAuthorization();
+
+        group.MapPut("/password", async (ChangePasswordRequest request, DormitoryDbContext db,
+            IPasswordHasher<AppUser> hasher, HttpContext http, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(request.CurrentPassword))
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["currentPassword"] = ["Mevcut parolanızı girin."] });
+            if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 12)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["newPassword"] = ["Yeni parola en az 12 karakter olmalıdır."] });
+            if (string.Equals(request.CurrentPassword, request.NewPassword, StringComparison.Ordinal))
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["newPassword"] = ["Yeni parola mevcut paroladan farklı olmalıdır."] });
+
+            var user = await db.Users.SingleOrDefaultAsync(x => x.UserID == http.User.UserId(), ct);
+            if (user is null) return Results.NotFound();
+            if (hasher.VerifyHashedPassword(user, user.PasswordHash, request.CurrentPassword) == PasswordVerificationResult.Failed)
+                return Results.Problem(statusCode: 400, title: "Mevcut parola doğrulanamadı.");
+
+            user.PasswordHash = hasher.HashPassword(user, request.NewPassword);
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        }).RequireAuthorization();
+
         return app;
     }
 
