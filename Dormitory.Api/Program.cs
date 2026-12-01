@@ -15,17 +15,35 @@ using Microsoft.EntityFrameworkCore;
 var builder = WebApplication.CreateBuilder(args);
 
 var connectionString = builder.Configuration.GetConnectionString("DormitoryDb") ?? "";
+var configuredMode = builder.Configuration["Application:Mode"] ?? "Normal";
+if (!string.Equals(configuredMode, "Normal", StringComparison.OrdinalIgnoreCase)
+    && !string.Equals(configuredMode, "Demo", StringComparison.OrdinalIgnoreCase))
+    throw new InvalidOperationException("Application:Mode must be Normal or Demo.");
+var isDemoMode = string.Equals(configuredMode, "Demo", StringComparison.OrdinalIgnoreCase);
+if (!string.IsNullOrWhiteSpace(connectionString))
+{
+    var configuredDatabase = new SqlConnectionStringBuilder(connectionString).InitialCatalog;
+    var expectedDatabase = isDemoMode ? "YurtYonetimDB_Test" : "YurtYonetimDB";
+    if (!string.Equals(configuredDatabase, expectedDatabase, StringComparison.OrdinalIgnoreCase))
+        throw new InvalidOperationException($"{configuredMode} mode must use the {expectedDatabase} database.");
+}
+else if (isDemoMode)
+{
+    throw new InvalidOperationException("Demo mode requires the YurtYonetimDB_Test database.");
+}
 
 builder.Services.AddDbContext<DormitoryDbContext>(options => options
     .UseSqlServer(connectionString));
 builder.Services.AddSingleton<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddProblemDetails();
-var keyDirectory = builder.Configuration["DataProtection:KeysDirectory"]
-    ?? Path.Combine(builder.Environment.ContentRootPath, ".keys");
+var defaultKeyDirectory = isDemoMode
+    ? Path.Combine(builder.Environment.ContentRootPath, ".keys", "demo")
+    : Path.Combine(builder.Environment.ContentRootPath, ".keys");
+var keyDirectory = builder.Configuration["DataProtection:KeysDirectory"] ?? defaultKeyDirectory;
 Directory.CreateDirectory(keyDirectory);
 var dataProtection = builder.Services.AddDataProtection()
-    .SetApplicationName("YurtYonetimSistemi")
+    .SetApplicationName(isDemoMode ? "YurtYonetimSistemi.Demo" : "YurtYonetimSistemi")
     .PersistKeysToFileSystem(new DirectoryInfo(keyDirectory));
 if (OperatingSystem.IsWindows())
     dataProtection.ProtectKeysWithDpapi();
@@ -34,7 +52,7 @@ builder.Services.AddOpenApi();
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
     {
-        options.Cookie.Name = "YurtYonetim.Auth";
+        options.Cookie.Name = isDemoMode ? "YurtYonetim.Auth.Demo" : "YurtYonetim.Auth";
         options.Cookie.HttpOnly = true;
         options.Cookie.IsEssential = true;
         options.Cookie.SameSite = SameSiteMode.Strict;
@@ -197,6 +215,11 @@ app.Use(async (context, next) =>
 });
 app.UseAuthorization();
 
+app.MapGet("/api/app-mode", (HttpContext context) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(new { mode = isDemoMode ? "demo" : "normal" });
+});
 app.MapGet("/health", () => Results.Ok(new { status = "ok", service = "Yurt Yönetim Sistemi" }));
 app.MapGet("/api/health", async Task<IResult> (DormitoryDbContext db, IConfiguration configuration, CancellationToken cancellationToken) =>
 {

@@ -27,6 +27,8 @@ button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 [hidden] { display: none !important; }
 
+.demo-mode-banner { position: sticky; top: 0; z-index: 1000; padding: 11px 18px; border-bottom: 2px solid #a85e00; background: #ffd166; color: #472900; text-align: center; font-size: 13px; font-weight: 850; letter-spacing: .025em; box-shadow: 0 3px 12px rgba(75, 45, 0, .18); }
+
 .loading-screen { min-height: 100vh; display: grid; align-content: center; justify-items: center; gap: 14px; color: var(--muted); }
 .loading-screen p { margin: 0; font-size: 14px; }
 .spinner { width: 23px; height: 23px; border: 2px solid #dde2f5; border-top-color: var(--blue); border-radius: 50%; animation: spin .8s linear infinite; }

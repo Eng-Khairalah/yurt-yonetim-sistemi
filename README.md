@@ -23,13 +23,14 @@ The frontend has no Node.js build step. The SQL scripts remain the source of tru
 
 ## Getting started
 
-Follow [Application setup](Documentation/Application-Setup.md) for the SQL Server setup order and first administrator procedure. After an administrator already exists, run **.\Start-Application.ps1** (or **.\Start-Application.cmd**) to validate the local SQL connection and start the API. Add **-OpenBrowser** to open the default browser.
+Use **.\Start-Application.cmd** for Normal Mode (`YurtYonetimDB`, http://localhost:5172) or **.\Start-Demo.cmd** for Demo Mode (`YurtYonetimDB_Test`, http://localhost:5175). Demo Mode displays a Turkish test banner. See [Application setup](Documentation/Application-Setup.md) for database setup, demo account access, and security details.
 
 Database scripts:
 
 1. `Database/01_CreateDatabase.sql` through `Database/05_SeedReferenceData.sql` — one-time setup for a fresh development database.
-2. `Database/07_CreateWorkflowProcedures.sql` — transactional workflows and audit triggers; rerunnable after scripts 01–05.
-3. `Database/08_WorkflowSmokeTests.sql` — rollback-only workflow checks; SQL identity values may advance.
+2. `Database/06_VerifySchema.sql` — read-only verifier hard-wired to `YurtYonetimDB`.
+3. `Database/07_CreateWorkflowProcedures.sql` — transactional workflows and audit triggers; rerunnable after scripts 01–05.
+4. `Database/08_WorkflowSmokeTests.sql` — rollback-only workflow checks; SQL identity values may advance.
 
 Do not rerun scripts 01–05 against a database where they have already succeeded. They are not migrations and can fail when their objects already exist.
 

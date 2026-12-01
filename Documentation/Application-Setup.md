@@ -15,7 +15,7 @@ In SSMS, connect to the intended development SQL Server instance and run:
 3. `Database/03_CreateForeignKeysAndChecks.sql`
 4. `Database/04_CreateIndexes.sql`
 5. `Database/05_SeedReferenceData.sql`
-6. Optional: run the read-only `Database/06_VerifySchema.sql` verifier if it is present in your workspace. The verifier in the original local workspace was pre-existing and is not included in this implementation branch.
+6. Optional: run the read-only `Database/06_VerifySchema.sql` verifier. It contains `USE [YurtYonetimDB]`; it inspects the operational database only and does not change schema or data. Do not use it to verify the demo database.
 7. `Database/07_CreateWorkflowProcedures.sql` — adds assignment, departure, payment allocation, payment/charge cancellation, entry/exit, and audit workflows.
 8. **Database/08_WorkflowSmokeTests.sql** runs rollback-only workflow checks after setup. Run it only against a disposable test database: identity values may advance even though test rows roll back.
 
@@ -25,11 +25,21 @@ The application does not run schema scripts or migrations automatically. Run the
 
 ## Local application
 
-### Normal startup with an existing administrator
+### Normal Mode
 
-From the repository root, run **.\Start-Application.ps1**. It checks for the .NET 10 SDK, the local SQL Server Express service, a free port, and a Windows-authenticated connection to YurtYonetimDB before starting the API. The default URL is http://localhost:5172. Use **.\Start-Application.ps1 -Port 5175** to select another port, or add **-OpenBrowser** to open the default browser. **Start-Application.cmd** is a double-click launcher.
+From the repository root, run **.\Start-Application.cmd** or **.\Start-Application.ps1**. Normal Mode uses **YurtYonetimDB** and **http://localhost:5172**, with the existing administrator and operational records. The launcher checks the .NET 10 SDK, port availability, and Windows-authenticated database connection before it starts. Use **-OpenBrowser** to open the default browser.
 
-The regular startup script does not set Bootstrap__Secret and does not create, migrate, or seed the database. It preserves the existing administrator account. Stop the foreground API with Ctrl+C.
+Normal Mode does not set `Bootstrap__Secret` or create, migrate, or seed the database. It preserves the administrator and operational records. Stop the foreground API with Ctrl+C.
+
+### Demo Mode
+
+Run **.\Start-Demo.cmd** to use **YurtYonetimDB_Test** at **http://localhost:5175**. The launcher verifies the database name before startup and will fail if that test database is unavailable; it never creates or seeds a database. The API also rejects a Normal/Demo mode and database mismatch. A persistent Turkish **TEST / DEMO MODU** banner appears before sign-in and identifies the test database and fictional data.
+
+Normal Mode and Demo Mode use separate processes and fixed database targets. Demo Mode also uses a distinct cookie name, data-protection application name, and `.keys/demo` key ring so browser sessions cannot cross between the two local ports. Never change the test data connection string to `YurtYonetimDB`. Stop each foreground launcher with Ctrl+C.
+
+#### Demo accounts
+
+The demo database contains active fictional accounts for the Admin, Dormitory Manager, and Accounting Staff roles. To list their usernames and roles and securely set a new password for one account, run **dotnet run --project .\Tools\DemoAccountAccess\DemoAccountAccess.csproj** in an interactive PowerShell window. The tool uses Windows Authentication and hard-codes the `YurtYonetimDB_Test` target, checks `DB_NAME()` before it can update anything, accepts passwords as masked input, and uses the same ASP.NET Core password hasher as the application. It does not read or display password hashes, save the password, change roles, or connect to the operational database. Choose a unique password of at least 12 characters and keep it in your password manager.
 
 ### First administrator setup on a fresh database
 
@@ -57,7 +67,7 @@ try {
 
 Open `http://localhost:5172`. On an empty database, enter the same one-time secret in the masked setup field, use the administrator username you chose, and enter an administrator password of at least 12 characters. The bootstrap endpoint creates the user and Admin role in one serializable transaction and signs in that account. It closes after the first user is created. Never print or save either secret. Immediately stop the API with Ctrl+C; the `finally` block clears the bootstrap secret.
 
-For regular authenticated use, prefer Start-Application.ps1. If you need to run the API manually in a temporary PowerShell window, the following command uses the same Windows-authenticated connection:
+If you need to run Normal Mode manually in a temporary PowerShell window, the following command uses the same Windows-authenticated connection:
 
 ```powershell
 $env:ConnectionStrings__DormitoryDb = 'Server=np:\\.\pipe\MSSQL$SQLEXPRESS\sql\query;Database=YurtYonetimDB;Trusted_Connection=True;Encrypt=True;TrustServerCertificate=True;'
@@ -66,9 +76,9 @@ dotnet run --project .\Dormitory.Api\Dormitory.Api.csproj
 
 The data-protection key ring persists under `Dormitory.Api/.keys`, so the setup sign-in cookie remains valid across this local restart. Keep the second API window running at `http://localhost:5172` for verification.
 
-Regular startup uses ConnectionStrings__DormitoryDb; Bootstrap__Secret is needed only for the first administrator on a fresh empty database. Optional DataProtection__KeysDirectory selects another stable key-ring directory; by default keys live under Dormitory.Api/.keys and Windows DPAPI protects them. The default named pipe targets the local SQL Server Express instance and does not depend on SQL Server Browser. If the instance name differs, update the connection string in Start-Application.ps1.
+Normal and Demo startup set `ConnectionStrings__DormitoryDb` and `Application__Mode` only in the child process, then restore the prior shell values on exit. `Bootstrap__Secret` is needed only for the first administrator on an intentionally empty database. Optional `DataProtection__KeysDirectory` selects another stable key-ring directory; by default Normal keys live under `Dormitory.Api/.keys` and Demo keys under `Dormitory.Api/.keys/demo`, both protected with Windows DPAPI. The default named pipe targets the local SQL Server Express instance and does not depend on SQL Server Browser. If the instance name differs, update the connection string in `Start-Application.ps1` and the demo account tool.
 
-The local OpenAPI document is at `http://localhost:5172/openapi/v1.json`. `/health` reports that the web process is running. `/api/health` reports database readiness and returns 503 if the database is not configured or reachable.
+The OpenAPI document is at `/openapi/v1.json` on either local URL. `/health` reports that the web process is running, `/api/health` reports database readiness, and `/api/app-mode` reports only `normal` or `demo` for the frontend safety banner.
 
 ## Roles
 
@@ -82,7 +92,7 @@ The API enforces permissions on the server. Role changes are checked against the
 
 ## Testing
 
-Build the API with dotnet build .\Dormitory.Api\Dormitory.Api.csproj. Run Database/08_WorkflowSmokeTests.sql only on an isolated test database. For API integration testing, point the process connection string at a separate database populated with fictional data; never use the operational database for write tests.
+Build the API with `dotnet build .\Dormitory.Api\Dormitory.Api.csproj`. Run `Database/08_WorkflowSmokeTests.sql` only on an isolated test database. For API integration testing, use Demo Mode and fictional data; never run write tests against operational records.
 
 ## Security notes
 

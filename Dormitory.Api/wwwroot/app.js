@@ -60,6 +60,20 @@ function toast(message, error = false) {
 async function init() {
   document.documentElement.lang = "tr";
   document.title = t("brand.title");
+  try {
+    const appMode = await api("/api/app-mode", { cache: "no-store" });
+    if (appMode.mode === "demo") {
+      const banner = document.querySelector("#demo-mode-banner");
+      banner.textContent = "TEST / DEMO MODU — YurtYonetimDB_Test · Yalnızca kurgusal veriler";
+      banner.hidden = false;
+    } else if (appMode.mode !== "normal") {
+      throw new Error("Uygulama modu doğrulanamadı.");
+    }
+  } catch {
+    document.querySelector("#loading p").textContent = "Uygulama modu doğrulanamadı. Güvenliğiniz için giriş durduruldu.";
+    document.querySelector("#loading .spinner").hidden = true;
+    return;
+  }
   window.YurtI18n.observe(document.documentElement);
   document.querySelectorAll("[data-i18n]").forEach(element => { element.textContent = t(element.dataset.i18n); });
   document.querySelectorAll("[data-i18n-aria-label]").forEach(element => { element.setAttribute("aria-label", t(element.dataset.i18nAriaLabel)); });
