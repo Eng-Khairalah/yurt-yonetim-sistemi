@@ -58,8 +58,9 @@ public static class OperationsEndpoints
         });
 
         var departures = api.MapGroup("/departures").RequireAuthorization(Policies.AdminOrManager);
-        departures.MapGet("/", async (DormitoryDbContext db, CancellationToken ct) =>
+        departures.MapGet("/", async (int? studentId, DormitoryDbContext db, CancellationToken ct) =>
             Results.Ok(await db.Departures.AsNoTracking().Include(x => x.Student)
+                .Where(x => !studentId.HasValue || x.StudentID == studentId.Value)
                 .OrderByDescending(x => x.DepartureDate)
                 .Select(x => new
                 {
@@ -86,10 +87,11 @@ public static class OperationsEndpoints
         });
 
         var leave = api.MapGroup("/leave-requests").RequireAuthorization(Policies.AdminOrManager);
-        leave.MapGet("/", async (string? status, DormitoryDbContext db, CancellationToken ct) =>
+        leave.MapGet("/", async (string? status, int? studentId, DormitoryDbContext db, CancellationToken ct) =>
         {
             var query = db.LeaveRequests.AsNoTracking().Include(x => x.Student).AsQueryable();
             if (!string.IsNullOrWhiteSpace(status)) query = query.Where(x => x.RequestStatus == status);
+            if (studentId.HasValue) query = query.Where(x => x.StudentID == studentId.Value);
             return Results.Ok(await query.OrderByDescending(x => x.RequestedAt)
                 .Select(x => new
                 {
@@ -168,15 +170,15 @@ public static class OperationsEndpoints
         {
             var rooms = await db.Rooms.AsNoTracking().Include(x => x.Building).Include(x => x.Beds)
                 .ThenInclude(x => x.Assignments.Where(a => a.EndDate == null)).ToListAsync(ct);
-            return Results.Ok(rooms.GroupBy(x => x.Building!.BuildingName).OrderBy(x => x.Key)
+            return Results.Ok(rooms.GroupBy(x => new { x.Building!.BuildingID, x.Building!.BuildingName, x.Building!.IsActive }).OrderBy(x => x.Key.BuildingName)
                 .Select(g => new
                 {
-                    building = g.Key,
+                    building = g.Key.BuildingName, buildingID = g.Key.BuildingID, isActive = g.Key.IsActive,
                     rooms = g.Select(r => new
                     {
-                        r.RoomNumber,
-                        capacity = r.Beds.Count(b => b.IsActive),
-                        occupied = r.Beds.Count(b => b.IsActive && b.Assignments.Any())
+                        r.RoomID, r.RoomNumber, r.FloorNumber, r.IsActive,
+                        capacity = g.Key.IsActive && r.IsActive ? r.Beds.Count(b => b.IsActive) : 0,
+                        occupied = g.Key.IsActive && r.IsActive ? r.Beds.Count(b => b.IsActive && b.Assignments.Any()) : 0
                     })
                 }));
         });

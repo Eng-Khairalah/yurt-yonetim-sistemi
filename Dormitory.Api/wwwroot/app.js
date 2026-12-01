@@ -1,9 +1,11 @@
 const state = {
   user: null, status: null, view: "dashboard", staffTab: "staff", search: "", studentStatus: "",
-  studentPage: 1, studentPageSize: 25, studentSort: "name", studentDirection: "asc"
+  studentPage: 1, studentPageSize: 25, studentSort: "name", studentDirection: "asc",
+  buildingId: null, roomId: null, studentId: null, buildingSearch: "", roomSearch: "", roomStatus: "all", roomFloor: "all", roomLayout: "grid", dormitoryCache: null
 };
 const titles = {
-  dashboard: "Genel Bakış", students: "Öğrenciler", rooms: "Odalar ve Yataklar", assignments: "Yatak Atamaları",
+  dashboard: "Genel Bakış", students: "Öğrenciler", rooms: "Binalar ve Odalar", buildings: "Binalar ve Odalar",
+  "building-detail": "Bina Detayı", "room-detail": "Oda Detayı", "student-detail": "Öğrenci Profili", assignments: "Yatak Atamaları",
   departures: "Ayrılış İşlemleri", finance: "Ücret ve Ödemeler", operations: "İzin ve Hareketler", profile: "Profilim",
   reports: "Raporlar", staff: "Personel", users: "Kullanıcılar", audit: "İşlem Geçmişi"
 };
@@ -17,6 +19,25 @@ const displayValue = (group, value) => {
 const roleNames = Object.fromEntries(["Admin", "Dormitory Manager", "Accounting Staff"].map(role => [role, displayValue("roles", role)]));
 const page = document.querySelector("#page-content");
 const modal = document.querySelector("#modal");
+const iconPaths = {
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  students: '<path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm11 10v-2a4 4 0 0 0-3-3.87M17 3.13a4 4 0 0 1 0 7.75"/>',
+  building: '<path d="M3 21h18M5 21V5l7-3 7 3v16M9 9h.01M15 9h.01M9 13h.01M15 13h.01M10 21v-4h4v4"/>',
+  bed: '<path d="M3 18v-7m0 4h18v3m-18 0v3m18-3v3M3 13h5a3 3 0 0 1 3 3v-1a3 3 0 0 1 3-3h4a3 3 0 0 1 3 3"/>',
+  chart: '<path d="M3 3v18h18M8 16V9m5 7V5m5 11v-4"/>',
+  wallet: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18m-13 5h3"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+  arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
+  chevron: '<path d="m7 10 5 5 5-5"/>',
+  back: '<path d="m15 18-6-6 6-6M9 12h12"/>',
+  close: '<path d="m18 6-12 12M6 6l12 12"/>',
+  refresh: '<path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.6 9A7 7 0 0 1 18 7l2 5M4 12l2 5a7 7 0 0 0 12.4-2"/>',
+  chevronRight: '<path d="m9 18 6-6-6-6"/>',
+  user: '<path d="M20 21a8 8 0 0 0-16 0m8-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z"/>',
+  shield: '<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/>'
+};
+const icon = (name, size = 18) => `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${iconPaths[name] || iconPaths.chart}</svg>`;
 
 const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 const numberFormatter = new Intl.NumberFormat(localeTag, { maximumFractionDigits: 1, numberingSystem: window.YurtI18n.dateSettings.numberingSystem });
@@ -86,11 +107,9 @@ async function init() {
   document.querySelectorAll("[data-i18n-aria-label]").forEach(element => { element.setAttribute("aria-label", t(element.dataset.i18nAriaLabel)); });
   document.querySelector("#today-date").textContent = date(new Date());
   document.querySelector("#mobile-menu").addEventListener("click", () => document.querySelector("#sidebar").classList.toggle("open"));
-  document.querySelector("#refresh-button").addEventListener("click", () => loadView(state.view));
-  document.querySelector("#main-nav").addEventListener("click", event => {
-    const target = event.target.closest("[data-view]");
-    if (target) loadView(target.dataset.view);
-  });
+  document.querySelector("#refresh-button").addEventListener("click", () => { state.dormitoryCache = null; loadView(state.view); });
+  document.querySelector("#auth-screen").addEventListener("click", handleAuthClick);
+  window.addEventListener("popstate", restoreLocation);
   document.querySelector("#app-shell").addEventListener("click", handleClick);
   document.querySelector("#app-shell").addEventListener("submit", handleSubmit);
   document.querySelector("#auth-screen").addEventListener("submit", handleSubmit);
@@ -98,6 +117,7 @@ async function init() {
   modal.addEventListener("click", event => { if (event.target === modal) modal.close(); });
   window.YurtDatePicker.attach(modal);
   modal.addEventListener("input", normalizeNumericInput);
+  restoreLocation(false);
   document.addEventListener("click", event => {
     if (!event.target.closest("[data-account-wrap]")) closeAccountMenus();
   });
@@ -128,7 +148,98 @@ function closeAccountMenus() {
   });
 }
 
+const allowedViews = new Set(["dashboard", "buildings", "building-detail", "room-detail", "students", "student-detail", "assignments", "departures", "finance", "operations", "reports", "staff", "users", "audit", "profile"]);
+function routeUrl() {
+  const params = new URLSearchParams();
+  if (state.view !== "dashboard") params.set("view", state.view);
+  if (["building-detail", "room-detail"].includes(state.view) && state.buildingId) params.set("building", String(state.buildingId));
+  if (state.view === "room-detail" && state.roomId) params.set("room", String(state.roomId));
+  if (state.view === "student-detail" && state.studentId) params.set("student", String(state.studentId));
+  if (state.view === "building-detail" && state.roomFloor !== "all") params.set("floor", state.roomFloor);
+  const query = params.toString();
+  return `${window.location.pathname}${query ? `?${query}` : ""}`;
+}
+
+function syncRoute() {
+  const next = routeUrl();
+  if (`${window.location.pathname}${window.location.search}` !== next) window.history.pushState({ view: state.view }, "", next);
+}
+
+function restoreLocation(shouldRender = true) {
+  const params = new URLSearchParams(window.location.search);
+  const requested = params.get("view") || "dashboard";
+  state.view = requested === "rooms" ? "buildings" : (allowedViews.has(requested) ? requested : "dashboard");
+  state.buildingId = Number(params.get("building")) || null;
+  state.roomId = Number(params.get("room")) || null;
+  state.studentId = Number(params.get("student")) || null;
+  state.roomFloor = params.get("floor") || "all";
+  if (shouldRender && state.user) loadView(state.view, { syncHistory: false });
+}
+
+function navigate(view, context = {}) {
+  view = view === "rooms" ? "buildings" : view;
+  if (!allowedViews.has(view)) view = "dashboard";
+  const previousBuildingId = state.buildingId;
+  state.view = view;
+  state.buildingId = context.buildingId ?? (["building-detail", "room-detail"].includes(view) ? state.buildingId : null);
+  state.roomId = context.roomId ?? (view === "room-detail" ? state.roomId : null);
+  state.studentId = context.studentId ?? (view === "student-detail" ? state.studentId : null);
+  if (view === "building-detail" && context.floor === undefined && Number(context.buildingId) !== Number(previousBuildingId)) {
+    state.roomFloor = "all"; state.roomSearch = ""; state.roomStatus = "all"; state.roomLayout = "grid";
+  }
+  if (context.floor !== undefined) state.roomFloor = String(context.floor);
+  syncRoute();
+  return loadView(view, { syncHistory: false });
+}
+
+function renderBreadcrumbs(parts) {
+  const host = document.querySelector("#breadcrumbs");
+  host.innerHTML = parts.map((part, index) => `${index ? `<span class="crumb-separator" aria-hidden="true">/</span>` : ""}${part.view ? `<button type="button" data-route-view="${esc(part.view)}"${part.buildingId ? ` data-building-id="${part.buildingId}"` : ""}>${esc(part.label)}</button>` : `<strong aria-current="page">${esc(part.label)}</strong>`}`).join("");
+}
+
+let authSlideTimer = null;
+function setAuthSlide(index) {
+  const slides = [...document.querySelectorAll(".auth-slide")];
+  if (!slides.length) return;
+  const next = (index + slides.length) % slides.length;
+  slides.forEach((slide, slideIndex) => {
+    const active = slideIndex === next;
+    slide.classList.toggle("is-active", active);
+    slide.setAttribute("aria-hidden", String(!active));
+  });
+  document.querySelectorAll("[data-slide-select]").forEach(button => button.setAttribute("aria-pressed", String(Number(button.dataset.slideSelect) === next)));
+  state.authSlide = next;
+}
+
+function startAuthSlideshow() {
+  setAuthSlide(state.authSlide || 0);
+  if (authSlideTimer) clearInterval(authSlideTimer);
+  if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) authSlideTimer = setInterval(() => setAuthSlide((state.authSlide || 0) + 1), 6500);
+}
+
+function stopAuthSlideshow() {
+  if (authSlideTimer) clearInterval(authSlideTimer);
+  authSlideTimer = null;
+}
+
+function handleAuthClick(event) {
+  const passwordButton = event.target.closest("[data-toggle-password]");
+  if (passwordButton) {
+    const input = document.getElementById(passwordButton.dataset.togglePassword);
+    const visible = input?.type === "password";
+    if (input) input.type = visible ? "text" : "password";
+    passwordButton.setAttribute("aria-pressed", String(visible));
+    passwordButton.setAttribute("aria-label", visible ? "Parolayı gizle" : "Parolayı göster");
+    return;
+  }
+  const selected = event.target.closest("[data-slide-select]");
+  if (selected) return setAuthSlide(Number(selected.dataset.slideSelect));
+  const step = event.target.closest("[data-slide-step]");
+  if (step) setAuthSlide((state.authSlide || 0) + Number(step.dataset.slideStep));
+}
+
 function showAuth(extraMessage = "") {
+  startAuthSlideshow();
   document.querySelector("#loading").hidden = true;
   document.querySelector("#app-shell").hidden = true;
   document.querySelector("#auth-screen").hidden = false;
@@ -159,6 +270,7 @@ function showAuth(extraMessage = "") {
 }
 
 function showApp() {
+  stopAuthSlideshow();
   document.querySelector("#loading").hidden = true;
   document.querySelector("#auth-screen").hidden = true;
   document.querySelector("#app-shell").hidden = false;
@@ -171,8 +283,9 @@ function showApp() {
   document.querySelector("#top-user-name").textContent = name;
   document.querySelectorAll(".manager-only").forEach(node => node.hidden = !isManager());
   document.querySelectorAll(".finance-only").forEach(node => node.hidden = !isFinance());
+  document.querySelectorAll(".finance-group").forEach(node => node.hidden = !isFinance());
   document.querySelectorAll(".admin-only").forEach(node => node.hidden = !isAdmin());
-  loadView(state.view);
+  loadView(state.view, { syncHistory: false });
 }
 
 async function logout() {
@@ -183,20 +296,30 @@ async function logout() {
   showAuth();
 }
 
-async function loadView(view) {
+async function loadView(view, options = {}) {
+  if (view === "rooms") view = "buildings";
   if (view === "finance" && !isFinance()) view = "dashboard";
   if (["assignments", "departures", "operations", "staff"].includes(view) && !isManager()) view = "dashboard";
   if (["users", "audit"].includes(view) && !isAdmin()) view = "dashboard";
+  if (view === "building-detail" && !state.buildingId) view = "buildings";
+  if (view === "room-detail" && !state.roomId) view = state.buildingId ? "building-detail" : "buildings";
+  if (view === "student-detail" && !state.studentId) view = "students";
   state.view = view;
-  document.querySelectorAll("[data-view]").forEach(node => node.classList.toggle("active", node.dataset.view === view));
+  if (options.syncHistory !== false) syncRoute();
+  const mainView = ["building-detail", "room-detail"].includes(view) ? "buildings" : view === "student-detail" ? "students" : view;
+  document.querySelectorAll("[data-view]").forEach(node => node.classList.toggle("active", node.dataset.view === mainView));
   document.querySelector("#current-page-title").textContent = titles[view] || titles.dashboard;
+  renderBreadcrumbs([{ label: "Genel Bakış", view: "dashboard" }, { label: titles[view] || titles.dashboard }]);
   document.querySelector("#sidebar").classList.remove("open");
-  page.innerHTML = `<div class="empty-state"><span class="spinner" aria-hidden="true"></span><strong>Bilgiler yükleniyor</strong></div>`;
+  page.innerHTML = `<section class="page-skeleton" role="status" aria-label="Bilgiler yükleniyor"><span class="skeleton-line"></span><span class="skeleton-block"></span><span class="skeleton-block"></span></section>`;
   try {
     switch (view) {
       case "profile": await renderProfile(); break;
       case "students": await renderStudents(); break;
-      case "rooms": await renderRooms(); break;
+      case "student-detail": await renderStudentDetails(state.studentId); break;
+      case "rooms": case "buildings": await renderBuildings(); break;
+      case "building-detail": await renderBuildingDetails(state.buildingId); break;
+      case "room-detail": await renderRoomDetails(state.buildingId, state.roomId); break;
       case "assignments": await renderAssignments(); break;
       case "departures": await renderDepartures(); break;
       case "finance": await renderFinance(); break;
@@ -213,9 +336,9 @@ async function loadView(view) {
   }
 }
 
-const heading = (title, subtitle, action = "") => `<div class="page-heading"><div><p class="section-eyebrow">YURT YÖNETİMİ</p><h1>${esc(title)}</h1><p>${esc(subtitle)}</p></div><div class="heading-actions">${action}</div></div>`;
-const openButton = (type, label, icon = "+") => `<button class="button button-primary" data-open="${esc(type)}"><span>${icon}</span>${esc(label)}</button>`;
-const empty = (label, detail) => `<div class="empty-state"><span class="empty-icon">⌕</span><strong>${esc(label)}</strong><p>${esc(detail)}</p></div>`;
+const heading = (title, subtitle, action = "") => `<header class="page-heading"><div><p class="section-eyebrow">YURT YÖNETİMİ</p><h1>${esc(title)}</h1><p>${esc(subtitle)}</p></div><div class="heading-actions">${action}</div></header>`;
+const openButton = (type, label) => `<button class="button button-primary" data-open="${esc(type)}">${icon("plus", 18)}<span>${esc(label)}</span></button>`;
+const empty = (label, detail) => `<div class="empty-state">${icon("search", 24)}<strong>${esc(label)}</strong><p>${esc(detail)}</p></div>`;
 const table = (headers, rows, emptyText = "Gösterilecek kayıt yok.") => rows.length
   ? `<div class="table-wrap"><table><thead><tr>${headers.map(x => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`
   : empty("Henüz kayıt bulunmuyor", emptyText);
@@ -227,26 +350,15 @@ const statusPill = status => {
 const personName = value => `${value?.firstName || ""} ${value?.lastName || ""}`.trim() || "—";
 
 async function renderDashboard() {
-  const summary = await api("/api/summary");
-  const pct = Math.min(100, Math.max(0, Number(summary.occupancyPercent || 0)));
-  if (!summary.hasOperationalData) {
-    const actions = isManager()
-      ? `${openButton("building", t("dashboard.addBuilding"), "+")} ${openButton("student", t("dashboard.addStudent"), "+")}`
-      : "";
-    page.innerHTML = `${heading(t("dashboard.title"), t("dashboard.description"))}
-      <section class="dashboard-empty panel">
-        <span class="empty-icon dashboard-empty-icon">⌂</span>
-        <p class="section-eyebrow">YURT YÖNETİMİ</p>
-        <h2>${t("dashboard.emptyTitle")}</h2>
-        <p>${t("dashboard.emptyDescription")}</p>
-        <div class="heading-actions">${actions}</div>
-      </section>`;
-    return;
-  }
-
+  const [summary, buildings, rooms] = await Promise.all([api("/api/summary"), api("/api/buildings/"), api("/api/rooms/")]);
+  const buildingRows = buildings.filter(building => building.isActive).map(building => ({ building, stats: buildingOccupancy(building, rooms) }));
+  const activeBedCount = buildingRows.reduce((sum, item) => sum + item.stats.usableBeds, 0);
+  const occupiedBedCount = buildingRows.reduce((sum, item) => sum + item.stats.occupiedBeds, 0);
+  const availableBedCount = Math.max(0, activeBedCount - occupiedBedCount);
+  const pct = activeBedCount ? Math.round(occupiedBedCount * 1000 / activeBedCount) / 10 : 0;
   const recentStudents = summary.recentRegistrations || [];
   const studentRows = recentStudents.map(student => `<tr>
-    <td><div class="table-name"><span class="mini-avatar">${esc(initials(personName(student)))}</span><span><strong>${esc(personName(student))}</strong><br><small>${esc(student.studentNumber)}</small></span></div></td>
+    <td><div class="table-name"><span class="mini-avatar">${esc(initials(personName(student)))}</span><span><button class="table-name-link" type="button" data-view-student="${student.studentID}">${esc(personName(student))}</button><br><small>${esc(student.studentNumber)}</small></span></div></td>
     <td>${date(student.createdAt)}</td><td>${statusPill(student.studentStatus || "Active")}</td>
   </tr>`);
   const movementRows = (summary.recentMovements || []).map(item => `<tr>
@@ -258,42 +370,32 @@ async function renderDashboard() {
     const operation = displayValue("auditOperations", item.operationType);
     return `<tr><td>${esc(tableName)}</td><td>${esc(operation)}</td><td>${esc(item.recordID)}</td><td>${dateTime(item.changedAt)}</td></tr>`;
   });
-  const studentMetric = metric(t("dashboard.students"), number(summary.totalStudents), "♙", "blue",
-    `${number(summary.activeStudents)} ${t("dashboard.activeStudents")} · ${number(summary.inactiveStudents)} ${t("dashboard.inactiveStudents")}`);
-  const roomMetric = metric(t("dashboard.rooms"), number(summary.totalRooms), "▦", "teal",
-    `${number(summary.activeRooms)} ${t("dashboard.activeRooms")}`);
-  const bedMetric = metric(t("dashboard.beds"), number(summary.totalBeds), "⌑", "orange",
-    `${number(summary.occupiedBeds)} ${t("dashboard.occupiedBeds")} · ${number(summary.availableBeds)} ${t("dashboard.emptyBeds")}`);
-  const occupancyMetric = metric(t("dashboard.occupancy"), `%${number(pct)}`, "◉", "blue",
-    `${number(summary.occupiedBeds)} / ${number(summary.activeBeds)} ${t("dashboard.beds").toLocaleLowerCase(localeTag)}`);
+  const metrics = [
+    metric("Aktif öğrenci", summary.activeStudents, "students", "blue", `${number(summary.totalStudents)} kayıtlı öğrenci`, "students"),
+    metric("Yurt binası", buildings.length, "building", "teal", `${number(summary.totalRooms)} oda`, "buildings"),
+    metric("Kullanılabilir yatak", activeBedCount, "bed", "orange", `${number(occupiedBedCount)} dolu · ${number(availableBedCount)} boş`, "buildings"),
+    metric("Genel doluluk", `%${number(pct)}`, "chart", "blue", `${number(occupiedBedCount)} / ${number(activeBedCount)} kullanılabilir yatak`, "buildings")
+  ];
   const financialMetrics = summary.financeAvailable ? `
-    ${metric(t("dashboard.collected"), money(summary.totalPayments), "₺", "teal", `${number(summary.paymentCount)} kayıtlı ödeme`)}
-    ${metric(t("dashboard.outstanding"), money(summary.outstandingBalance), "◷", "red", `${money(summary.overdueBalance)} ${t("dashboard.overdue").toLocaleLowerCase(localeTag)} · ${number(summary.overdueCount)} ücret`)}` : "";
-
-  page.innerHTML = `${heading(t("dashboard.title"), t("dashboard.description"))}
-    <section class="metric-grid dashboard-metrics">${studentMetric}${roomMetric}${bedMetric}${occupancyMetric}${financialMetrics}</section>
-    ${summary.financeAvailable ? "" : `<p class="dashboard-permission-note">${t("dashboard.financeRestricted")}</p>`}
+    ${metric("Tahsil edilen", money(summary.totalPayments), "wallet", "teal", `${number(summary.paymentCount)} kayıtlı ödeme`, "finance")}
+    ${metric("Açık bakiye", money(summary.outstandingBalance), "clock", "red", `${money(summary.overdueBalance)} gecikmiş bakiye`, "finance")}` : "";
+  const occupancyRows = buildingRows.slice(0, 6).map(({ building, stats }) => `<button class="occupancy-building-row" type="button" data-open-building="${building.buildingID}"><span class="occupancy-building-name">${esc(building.buildingName)}<small>${number(stats.rooms.length)} oda · ${number(stats.usableBeds)} yatak</small></span><span class="occupancy-building-track" aria-label="Yüzde ${number(stats.occupancyPercent)} dolu"><span style="width:${stats.occupancyPercent}%"></span></span><strong>%${number(stats.occupancyPercent)}</strong>${icon("chevronRight", 17)}</button>`);
+  const quickActions = isManager() ? `<div class="quick-action-row">${openButton("student", "Öğrenci kaydı")}${openButton("room", "Oda ekle")}</div>` : "";
+  const emptyState = !summary.hasOperationalData ? `<section class="setup-callout"><span class="setup-icon">${icon("building", 26)}</span><div><p class="section-eyebrow">BAŞLANGIÇ</p><h2>Yurt yönetimine hazır</h2><p>İlk bina, oda ve öğrenci kayıtlarını eklediğinizde operasyon özeti burada görünür.</p></div>${isManager() ? openButton("building", "İlk binayı ekle") : ""}</section>` : "";
+  page.innerHTML = `${heading("Yurt genel görünümü", "Bugünkü yurt kapasitesi ve operasyon kayıtları.", isManager() ? openButton("student", "Öğrenci ekle") : "")}
+    ${emptyState}<section class="metric-grid dashboard-metrics">${metrics.join("")}${financialMetrics}</section>
     <section class="dashboard-grid dashboard-panels">
-      <div class="panel"><div class="panel-header"><div><h2 class="panel-title">${t("dashboard.occupancy")}</h2><p class="panel-subtitle">${t("dashboard.activeRooms")} ve ${t("dashboard.beds").toLocaleLowerCase(localeTag)}</p></div><button class="text-link" data-view="rooms">Oda planı →</button></div>
-        <div class="panel-body">${summary.activeBeds > 0 ? `<div class="occupancy-summary"><div class="donut" style="--occupancy:${pct}%"><div class="donut-hole"><strong>%${number(pct)}</strong><small>DOLULUK</small></div></div><div class="occupancy-data"><div class="legend-row"><span class="legend-dot"></span>${t("dashboard.occupiedBeds")}<strong>${number(summary.occupiedBeds)}</strong></div><div class="legend-row"><span class="legend-dot gray"></span>${t("dashboard.emptyBeds")}<strong>${number(summary.availableBeds)}</strong></div><div class="legend-row"><span>${t("dashboard.beds")}</span><strong>${number(summary.activeBeds)}</strong></div></div></div>` : empty(t("dashboard.noBeds"), t("dashboard.noBeds"))}
-          ${isManager() ? `<div class="quick-actions">${openButton("student", t("dashboard.addStudent"), "+")}${openButton("room", "Oda ekle", "+")}</div>` : ""}
-        </div>
-      </div>
-      <div class="panel"><div class="panel-header"><div><h2 class="panel-title">${t("dashboard.recentStudents")}</h2><p class="panel-subtitle">En son oluşturulan öğrenci kayıtları</p></div><button class="text-link" data-view="students">Tüm öğrenciler →</button></div>
-        ${recentStudents.length ? table(["ÖĞRENCİ", t("dashboard.registrationDate"), "DURUM"], studentRows, t("dashboard.noStudents")) : `<div class="panel-body">${empty(t("dashboard.noStudents"), t("dashboard.noStudents"))}</div>`}
-      </div>
-      ${isManager() ? `<div class="panel"><div class="panel-header"><div><h2 class="panel-title">${t("dashboard.recentMovements")}</h2><p class="panel-subtitle">Son öğrenci giriş ve çıkış hareketleri</p></div><button class="text-link" data-view="operations">Hareketleri görüntüle →</button></div>
-        ${movementRows.length ? table(["ÖĞRENCİ", "HAREKET", t("dashboard.time")], movementRows, t("dashboard.noMovements")) : `<div class="panel-body">${empty(t("dashboard.noMovements"), t("dashboard.noMovements"))}</div>`}
-      </div>` : ""}
-      ${isAdmin() ? `<div class="panel"><div class="panel-header"><div><h2 class="panel-title">${t("dashboard.recentOperations")}</h2><p class="panel-subtitle">Denetim geçmişindeki son değişiklikler</p></div><button class="text-link" data-view="audit">İşlem geçmişi →</button></div>
-        ${operationRows.length ? table([t("dashboard.record"), t("dashboard.operation"), "Kayıt no", t("dashboard.time")], operationRows, t("dashboard.noOperations")) : `<div class="panel-body">${empty(t("dashboard.noOperations"), t("dashboard.noOperations"))}</div>`}
-      </div>` : ""}
+      <article class="panel dashboard-panel"><header class="panel-header"><div><h2 class="panel-title">Bina dolulukları</h2><p class="panel-subtitle">Kullanılabilir yataklar üzerindeki güncel atamalar</p></div><button class="text-link" data-view="buildings">Tüm binalar ${icon("arrow", 16)}</button></header><div class="panel-body">${occupancyRows.length ? `<div class="occupancy-building-list">${occupancyRows.join("")}</div>` : empty("Bina verisi bulunmuyor", isManager() ? "İlk bina kaydını oluşturabilirsiniz." : "Bir yönetici bina eklediğinde burada görünecek.")}${quickActions}</div></article>
+      <article class="panel dashboard-panel"><header class="panel-header"><div><h2 class="panel-title">Son öğrenci kayıtları</h2><p class="panel-subtitle">Yeni oluşturulan kayıtlar</p></div><button class="text-link" data-view="students">Öğrenci listesi ${icon("arrow", 16)}</button></header>${recentStudents.length ? table(["ÖĞRENCİ", "KAYIT TARİHİ", "DURUM"], studentRows) : `<div class="panel-body">${empty("Henüz öğrenci kaydı yok", isManager() ? "Öğrenci ekle eylemiyle başlayabilirsiniz." : "Kayıt oluştuğunda burada görünür.")}</div>`}</article>
+      ${isManager() ? `<article class="panel dashboard-panel"><header class="panel-header"><div><h2 class="panel-title">Son hareketler</h2><p class="panel-subtitle">Giriş ve çıkış kayıtları</p></div><button class="text-link" data-view="operations">Tüm hareketler ${icon("arrow", 16)}</button></header>${movementRows.length ? table(["ÖĞRENCİ", "HAREKET", "ZAMAN"], movementRows) : `<div class="panel-body">${empty("Hareket kaydı yok", "Yeni giriş ve çıkışlar burada listelenir.")}</div>`}</article>` : ""}
+      ${isAdmin() ? `<article class="panel dashboard-panel"><header class="panel-header"><div><h2 class="panel-title">Son sistem işlemleri</h2><p class="panel-subtitle">Denetim kayıtlarından</p></div><button class="text-link" data-view="audit">Denetim geçmişi ${icon("arrow", 16)}</button></header>${operationRows.length ? table(["KAYIT TÜRÜ", "İŞLEM", "KAYIT NO", "ZAMAN"], operationRows) : `<div class="panel-body">${empty("Denetim kaydı yok", "İşlemler oluştukça burada listelenir.")}</div>`}</article>` : ""}
     </section>`;
 }
 
-function metric(label, value, icon, color, foot) {
+function metric(label, value, iconName, color, foot, view = "") {
   const display = typeof value === "number" ? number(value) : value;
-  return `<article class="metric-card"><div class="metric-head"><span>${esc(label)}</span><span class="metric-icon ${color}">${icon}</span></div><div class="metric-value data-value">${esc(display)}</div><div class="metric-foot">${esc(foot)}</div></article>`;
+  const tag = view ? "button" : "article";
+  return `<${tag} ${view ? `type="button" data-view="${view}" aria-label="${esc(label)}: ${esc(display)}"` : ""} class="metric-card${view ? " is-clickable" : ""}"><span class="metric-head"><span>${esc(label)}</span><span class="metric-icon ${color}">${icon(iconName, 21)}</span></span><span class="metric-value data-value">${esc(display)}</span><span class="metric-foot">${esc(foot)}</span></${tag}>`;
 }
 
 async function renderStudents() {
@@ -334,15 +436,148 @@ async function renderStudents() {
   });
 }
 
-async function renderRooms() {
+async function loadDormitoryMap() {
+  if (state.dormitoryCache) return state.dormitoryCache;
   const [buildings, rooms] = await Promise.all([api("/api/buildings/"), api("/api/rooms/")]);
-  const actions = isManager() ? `${openButton("building", "Bina ekle", "+")} ${openButton("room", "Oda ekle", "+")} ${openButton("bed", "Yatak ekle", "+")}` : "";
-  const cards = rooms.map(room => `<article class="room-card"><div class="room-card-top"><div><h2 class="room-name">${esc(room.roomNumber)} <span class="muted">· ${esc(room.roomType)}</span></h2><p class="room-meta">${esc(room.buildingName)}${room.floorNumber === null ? "" : ` · ${number(room.floorNumber)}. kat`}</p></div><span class="room-capacity">${number(room.occupied)} / ${number(room.capacity)} dolu</span></div>
-    <div class="bed-list">${room.beds.map(bed => `<span class="bed-chip ${!bed.isActive ? "inactive" : bed.student ? "occupied" : ""}">${esc(bed.bedNumber)}<small>${bed.student ? esc(`${bed.student.firstName} ${bed.student.lastName}`) : bed.isActive ? "Boş" : "Pasif"}</small></span>`).join("") || `<span class="muted small">Bu odada yatak tanımlanmamış.</span>`}</div>
-    <div style="margin-top:14px">${statusPill(room.isActive ? "Active" : "Inactive")}</div></article>`);
-  page.innerHTML = `${heading("Odalar ve Yataklar", "Bina, oda ve yatak kapasitesini tek görünümde takip edin.", actions)}
-    <div class="toolbar"><span class="muted small">${number(buildings.length)} bina · ${number(rooms.length)} oda</span><span class="muted small">Kapasite yatak sayısından hesaplanır</span></div>
-    <section class="room-card-grid">${cards.join("") || empty("Henüz oda eklenmemiş", "Önce bir bina, ardından oda ve yatak ekleyin.")}</section>`;
+  state.dormitoryCache = { buildings, rooms };
+  return state.dormitoryCache;
+}
+
+function roomOccupancy(building, room) {
+  const usable = building?.isActive && room.isActive ? room.beds.filter(bed => bed.isActive) : [];
+  const occupied = usable.filter(bed => bed.student).length;
+  const status = !building?.isActive || !room.isActive || usable.length === 0
+    ? "unavailable" : occupied === 0 ? "empty" : occupied >= usable.length ? "full" : "partial";
+  return { beds: room.beds.length, usableBeds: usable.length, occupiedBeds: occupied,
+    availableBeds: Math.max(0, usable.length - occupied), unavailableBeds: room.beds.length - usable.length, status };
+}
+
+function buildingOccupancy(building, rooms) {
+  const buildingRooms = rooms.filter(room => room.buildingID === building.buildingID);
+  const roomCounts = { full: 0, partial: 0, empty: 0, unavailable: 0 };
+  let totalBeds = 0, usableBeds = 0, occupiedBeds = 0;
+  for (const room of buildingRooms) {
+    const stats = roomOccupancy(building, room);
+    roomCounts[stats.status]++;
+    totalBeds += stats.beds;
+    usableBeds += stats.usableBeds;
+    occupiedBeds += stats.occupiedBeds;
+  }
+  return { rooms: buildingRooms, roomCounts, totalBeds, usableBeds, occupiedBeds,
+    availableBeds: usableBeds - occupiedBeds, unavailableBeds: totalBeds - usableBeds,
+    occupancyPercent: usableBeds ? Math.round(occupiedBeds * 1000 / usableBeds) / 10 : 0 };
+}
+
+const roomStatusLabels = { full: "Dolu", partial: "Kısmen dolu", empty: "Boş", unavailable: "Kullanım dışı" };
+const roomStatusClass = { full: "full", partial: "partial", empty: "empty", unavailable: "unavailable" };
+
+function buildingCard(building, rooms) {
+  const stats = buildingOccupancy(building, rooms);
+  const buildingCode = `Bina ${number(building.buildingID)}`;
+  return `<button class="building-card" type="button" data-open-building="${building.buildingID}" aria-label="${esc(building.buildingName)} bina ayrıntılarını aç">
+    <span class="building-card-illustration" role="img" aria-label="Fotoğraf yerine kullanılan bina görsel yer tutucusu"><span class="building-card-mark">${icon("building", 33)}</span><span class="building-code">${esc(buildingCode)}<small>Görsel yer tutucusu</small></span></span>
+    <span class="building-card-content"><span class="building-card-heading"><strong>${esc(building.buildingName)}</strong>${statusPill(building.isActive ? "Active" : "Inactive")}</span>
+      <span class="building-address">${esc(building.addressLine || "Adres bilgisi eklenmemiş")}</span>
+      <span class="building-room-stats"><span><strong>${number(stats.rooms.length)}</strong> oda</span><span><strong>${number(stats.totalBeds)}</strong> yatak</span><span><strong>${number(stats.occupiedBeds)}</strong> dolu yatak</span><span><strong>${number(stats.availableBeds)}</strong> boş yatak</span><span><strong>${number(stats.unavailableBeds)}</strong> kullanım dışı</span></span>
+      <span class="building-progress"><span><span style="width:${stats.occupancyPercent}%"></span></span><b>%${number(stats.occupancyPercent)}</b></span>
+      <span class="building-card-foot">${number(stats.roomCounts.full)} dolu · ${number(stats.roomCounts.partial)} kısmen dolu · ${number(stats.roomCounts.empty)} boş oda · ${number(stats.roomCounts.unavailable)} kullanım dışı</span>
+    </span><span class="building-card-arrow">${icon("arrow", 19)}</span>
+  </button>`;
+}
+
+function roomCard(room, building) {
+  const stats = roomOccupancy(building, room);
+  const floor = room.floorNumber === null ? "Kat bilgisi yok" : `${number(room.floorNumber)}. kat`;
+  const bedIcons = room.beds.length
+    ? room.beds.map(bed => `<span class="bed-marker ${!bed.isActive || !building.isActive || !room.isActive ? "is-unavailable" : bed.student ? "is-occupied" : "is-free"}" title="${esc(bed.bedNumber)} · ${!bed.isActive || !building.isActive || !room.isActive ? "Kullanım dışı" : bed.student ? "Dolu" : "Boş"}">${icon("bed", 17)}</span>`).join("")
+    : `<span class="small muted">Tanımlı yatak yok</span>`;
+  return `<article class="room-card room-card-${roomStatusClass[stats.status]}">
+    <button class="room-card-open" type="button" data-open-room="${room.roomID}" data-building-id="${room.buildingID}" aria-label="${esc(room.roomNumber)} numaralı odayı aç">
+      <span class="room-card-title"><span><strong>Oda ${esc(room.roomNumber)}</strong><small>${esc(floor)} · ${esc(room.roomType || "Oda")}</small></span>${icon("arrow", 17)}</span>
+      <span class="room-card-capacity"><strong>${number(stats.occupiedBeds)} / ${number(stats.usableBeds)}</strong><span>${esc(roomStatusLabels[stats.status])}</span></span>
+      <span class="room-card-progress"><span style="width:${stats.usableBeds ? Math.round(stats.occupiedBeds * 100 / stats.usableBeds) : 0}%"></span></span>
+    </button><span class="bed-markers" aria-label="Yatak doluluk durumu">${bedIcons}</span>
+    <span class="room-card-foot">${number(stats.availableBeds)} boş yatak${stats.unavailableBeds ? ` · ${number(stats.unavailableBeds)} kullanım dışı` : ""}</span>
+  </article>`;
+}
+
+async function renderBuildings() {
+  const { buildings, rooms } = await loadDormitoryMap();
+  renderBreadcrumbs([{ label: "Genel Bakış", view: "dashboard" }, { label: "Binalar ve odalar" }]);
+  const filteredBuildings = () => buildings.filter(building => `${building.buildingName} ${building.addressLine || ""} ${building.buildingID}`.toLocaleLowerCase("tr-TR").includes((state.buildingSearch || "").toLocaleLowerCase("tr-TR")));
+  const activeBedCount = buildings.reduce((sum, building) => sum + buildingOccupancy(building, rooms).usableBeds, 0);
+  const availableBedCount = buildings.reduce((sum, building) => sum + buildingOccupancy(building, rooms).availableBeds, 0);
+  page.innerHTML = `${heading("Binalar ve odalar", "Yurt kapasitesini binadan yatağa, her düzeyde güncel verilerle izleyin.", isManager() ? openButton("building", "Bina ekle") : "")}
+    <section class="building-overview-strip" aria-label="Yurt kapasite özeti"><div><span>Toplam bina</span><strong>${number(buildings.length)}</strong></div><div><span>Toplam oda</span><strong>${number(rooms.length)}</strong></div><div><span>Kullanılabilir yatak</span><strong>${number(activeBedCount)}</strong></div><div><span>Boş yatak</span><strong>${number(availableBedCount)}</strong></div></section>
+    <div class="section-toolbar"><div><h2>Yurt binaları</h2><p id="building-count"></p></div><label class="search-control">${icon("search", 18)}<input id="building-search" class="search-input" value="${esc(state.buildingSearch)}" placeholder="Bina veya adres ara" aria-label="Bina ara"></label></div>
+    <section class="building-grid" id="building-grid"></section>`;
+  const paintBuildings = () => {
+    const cards = filteredBuildings();
+    document.querySelector("#building-count").textContent = `${number(cards.length)} bina listeleniyor`;
+    document.querySelector("#building-grid").innerHTML = cards.map(building => buildingCard(building, rooms)).join("") || empty(buildings.length ? "Aramanızla eşleşen bina yok" : "Henüz bina eklenmemiş", buildings.length ? "Arama ifadenizi değiştirebilirsiniz." : "Yönetici rolüyle ilk binayı ekleyebilirsiniz.");
+  };
+  document.querySelector("#building-search")?.addEventListener("input", event => { state.buildingSearch = event.target.value; paintBuildings(); });
+  paintBuildings();
+}
+
+async function renderBuildingDetails(buildingId) {
+  const { buildings, rooms } = await loadDormitoryMap();
+  const building = buildings.find(item => item.buildingID === Number(buildingId));
+  if (!building) throw new Error("Bina bulunamadı.");
+  const stats = buildingOccupancy(building, rooms);
+  const floors = [...new Set(stats.rooms.map(room => room.floorNumber).filter(value => value !== null))].sort((a, b) => a - b);
+  const filteredRooms = () => stats.rooms.filter(room => {
+    const roomStats = roomOccupancy(building, room);
+    return (state.roomFloor === "all" || String(room.floorNumber ?? "bilinmiyor") === state.roomFloor)
+      && `${room.roomNumber} ${room.roomType}`.toLocaleLowerCase("tr-TR").includes((state.roomSearch || "").toLocaleLowerCase("tr-TR"))
+      && (state.roomStatus === "all" || roomStats.status === state.roomStatus);
+  });
+  const floorOptions = floors.map(floor => `<option value="${floor}" ${state.roomFloor === String(floor) ? "selected" : ""}>${number(floor)}. kat</option>`).join("");
+  renderBreadcrumbs([{ label: "Genel Bakış", view: "dashboard" }, { label: "Binalar", view: "buildings" }, { label: building.buildingName }]);
+  page.innerHTML = `<div class="detail-backline"><button class="button button-quiet" type="button" data-route-back="buildings">${icon("back", 17)} Bina listesine dön</button>${building.isActive ? statusPill("Active") : statusPill("Inactive")}</div>
+    ${heading(building.buildingName, building.addressLine || "Adres bilgisi eklenmemiş", isManager() ? openButton("room", "Bu binaya oda ekle") : "")}
+    <section class="building-stats-row"><article><span>Toplam oda</span><strong>${number(stats.rooms.length)}</strong></article><article class="status-full"><span>Dolu oda</span><strong>${number(stats.roomCounts.full)}</strong></article><article class="status-partial"><span>Kısmen dolu</span><strong>${number(stats.roomCounts.partial)}</strong></article><article class="status-empty"><span>Boş oda</span><strong>${number(stats.roomCounts.empty)}</strong></article><article class="status-unavailable"><span>Kullanım dışı oda</span><strong>${number(stats.roomCounts.unavailable)}</strong></article><article class="status-full"><span>Dolu yatak</span><strong>${number(stats.occupiedBeds)} <small>/ ${number(stats.usableBeds)}</small></strong></article><article class="status-empty"><span>Boş yatak</span><strong>${number(stats.availableBeds)}</strong></article><article class="status-unavailable"><span>Kullanım dışı yatak</span><strong>${number(stats.unavailableBeds)}</strong></article><article><span>Doluluk</span><strong>%${number(stats.occupancyPercent)}</strong></article></section>
+    <div class="section-toolbar room-toolbar"><div><h2>Odalar</h2><p id="room-count"></p></div><div class="room-controls"><label class="search-control">${icon("search", 18)}<input id="room-search" class="search-input" value="${esc(state.roomSearch)}" placeholder="Oda numarası ara" aria-label="Oda ara"></label><label class="sr-only" for="room-floor-filter">Kat filtresi</label><select id="room-floor-filter" class="filter-select"><option value="all">Tüm katlar</option>${floorOptions}<option value="bilinmiyor" ${state.roomFloor === "bilinmiyor" ? "selected" : ""}>Kat bilgisi yok</option></select><label class="sr-only" for="room-status-filter">Oda durumu</label><select id="room-status-filter" class="filter-select"><option value="all">Tüm durumlar</option><option value="empty" ${state.roomStatus === "empty" ? "selected" : ""}>Boş</option><option value="partial" ${state.roomStatus === "partial" ? "selected" : ""}>Kısmen dolu</option><option value="full" ${state.roomStatus === "full" ? "selected" : ""}>Dolu</option><option value="unavailable" ${state.roomStatus === "unavailable" ? "selected" : ""}>Kullanım dışı</option></select><div class="view-switch" aria-label="Oda görünümü"><button type="button" data-room-layout="grid" class="${state.roomLayout === "grid" ? "active" : ""}" aria-pressed="${state.roomLayout === "grid"}">Kart</button><button type="button" data-room-layout="list" class="${state.roomLayout === "list" ? "active" : ""}" aria-pressed="${state.roomLayout === "list"}">Liste</button></div></div></div>
+    <section class="room-card-grid ${state.roomLayout === "list" ? "is-list" : ""}" id="room-card-grid"></section>`;
+  const paintRooms = () => {
+    const filtered = filteredRooms();
+    document.querySelector("#room-count").textContent = `${number(filtered.length)} / ${number(stats.rooms.length)} oda · katlar kayıtlı kat verilerinden gösterilir`;
+    const grid = document.querySelector("#room-card-grid");
+    grid.classList.toggle("is-list", state.roomLayout === "list");
+    grid.innerHTML = filtered.map(room => roomCard(room, building)).join("") || empty(stats.rooms.length ? "Bu filtrede oda bulunmuyor" : "Bu binada oda bulunmuyor", isManager() ? "Oda ekleme işlemiyle başlayabilirsiniz." : "Başka bir kat veya durum seçin.");
+    document.querySelectorAll("[data-room-layout]").forEach(button => { button.classList.toggle("active", button.dataset.roomLayout === state.roomLayout); button.setAttribute("aria-pressed", String(button.dataset.roomLayout === state.roomLayout)); });
+  };
+  document.querySelector("#room-search")?.addEventListener("input", event => { state.roomSearch = event.target.value; paintRooms(); });
+  document.querySelector("#room-floor-filter")?.addEventListener("change", event => { state.roomFloor = event.target.value; syncRoute(); paintRooms(); });
+  document.querySelector("#room-status-filter")?.addEventListener("change", event => { state.roomStatus = event.target.value; paintRooms(); });
+  document.querySelectorAll("[data-room-layout]").forEach(button => button.addEventListener("click", () => { state.roomLayout = button.dataset.roomLayout; paintRooms(); }));
+  paintRooms();
+}
+
+async function renderRoomDetails(buildingId, roomId) {
+  const { buildings, rooms } = await loadDormitoryMap();
+  const building = buildings.find(item => item.buildingID === Number(buildingId));
+  const room = rooms.find(item => item.roomID === Number(roomId) && item.buildingID === Number(buildingId));
+  if (!building || !room) throw new Error("Oda bulunamadı.");
+  const stats = roomOccupancy(building, room);
+  const floor = room.floorNumber === null ? "Kat bilgisi belirtilmemiş" : `${number(room.floorNumber)}. kat`;
+  const beds = [...room.beds].sort((a, b) => a.bedNumber.localeCompare(b.bedNumber, "tr-TR"));
+  const bedCards = beds.map(bed => {
+    const unavailable = !building.isActive || !room.isActive || !bed.isActive;
+    const resident = bed.student;
+    const label = unavailable ? "Kullanım dışı" : resident ? "Dolu" : "Boş";
+    const action = unavailable ? "" : resident ? `data-bed-student="${resident.studentID}"` : isManager() ? `data-assign-bed="${bed.bedID}"` : "";
+    return `<button class="bed-detail-card ${unavailable ? "is-unavailable" : resident ? "is-occupied" : "is-free"}" type="button" ${action} ${!action ? "disabled" : ""} aria-label="${esc(bed.bedNumber)} numaralı yatak: ${label}">
+      <span class="bed-detail-icon">${icon("bed", 26)}</span><strong>${esc(bed.bedNumber)}</strong><span class="bed-state-label">${label}</span>${resident ? `<span class="bed-resident">${isManager() ? esc(`${resident.firstName} ${resident.lastName}`) : "Atanmış öğrenci"}${resident.startDate ? `<small>Atama ${date(resident.startDate)}</small>` : ""}</span>` : isManager() && !unavailable ? `<span class="bed-action-hint">Öğrenci yerleştir</span>` : ""}
+    </button>`;
+  }).join("");
+  const residents = beds.filter(bed => bed.isActive && bed.student);
+  renderBreadcrumbs([{ label: "Genel Bakış", view: "dashboard" }, { label: "Binalar", view: "buildings" }, { label: building.buildingName, view: "building-detail", buildingId }, { label: `Oda ${room.roomNumber}` }]);
+  page.innerHTML = `<div class="detail-backline"><button class="button button-quiet" type="button" data-route-back="building-detail" data-building-id="${buildingId}">${icon("back", 17)} ${esc(building.buildingName)} odalarına dön</button>${statusPill(room.isActive && building.isActive ? "Active" : "Inactive")}</div>
+    ${heading(`Oda ${room.roomNumber}`, `${esc(building.buildingName)} · ${esc(floor)} · ${esc(room.roomType || "Oda")}`, isManager() ? openButton("bed", "Yatak ekle") : "")}
+    <section class="room-detail-summary"><article><span>Kullanılabilir kapasite</span><strong>${number(stats.usableBeds)}</strong></article><article><span>Dolu yatak</span><strong>${number(stats.occupiedBeds)}</strong></article><article><span>Boş yatak</span><strong>${number(stats.availableBeds)}</strong></article><article><span>Kullanım dışı</span><strong>${number(stats.unavailableBeds)}</strong></article><article><span>Mevcut sakin</span><strong>${number(residents.length)}</strong></article></section>
+    <section class="panel room-inventory-panel"><header class="panel-header"><div><h2 class="panel-title">Yatak envanteri</h2><p class="panel-subtitle">Atamalar mevcut yurt iş akışından kaydedilir.</p></div><span class="status-text status-${roomStatusClass[stats.status]}">${esc(roomStatusLabels[stats.status])}</span></header><div class="bed-detail-grid">${bedCards || empty("Yatak tanımlanmamış", isManager() ? "Bu odaya yatak ekleyebilirsiniz." : "Yatak kaydı bulunmuyor.")}</div></section>
+    ${residents.length ? `<section class="panel resident-panel"><header class="panel-header"><div><h2 class="panel-title">Mevcut sakinler</h2><p class="panel-subtitle">Etkin yatak atamalarına göre</p></div><span class="count-badge">${number(residents.length)}</span></header><div class="resident-list">${residents.map(bed => `<button type="button" class="resident-row" data-bed-student="${bed.student.studentID}"><span class="resident-avatar">${esc(initials(`${bed.student.firstName} ${bed.student.lastName}`))}</span><span><strong>${esc(`${bed.student.firstName} ${bed.student.lastName}`)}</strong><small>${esc(bed.student.studentNumber)} · ${esc(bed.bedNumber)} numaralı yatak${bed.student.startDate ? ` · Atama ${date(bed.student.startDate)}` : ""}</small></span>${icon("chevronRight", 18)}</button>`).join("")}</div></section>` : ""}`;
 }
 
 async function renderAssignments() {
@@ -452,31 +687,29 @@ async function renderProfile() {
 }
 
 async function renderStudentDetails(id) {
-  try {
-    const student = await api(`/api/students/${id}`);
-    const assignments = (student.assignments || []).map(item => `<tr><td>${esc(item.room || "—")}</td><td>${date(item.startDate)}</td><td>${item.endDate ? date(item.endDate) : statusPill("Active")}</td></tr>`);
-    modal.innerHTML = `<header class="modal-header"><div><p class="section-eyebrow">${t("students.studentDetails")}</p><h2>${esc(personName(student))}</h2><p>${esc(student.studentNumber)}</p></div><button class="modal-close" type="button" data-close aria-label="${t("common.close")}">×</button></header>
-      <div class="student-detail-body">
-        <div class="student-detail-summary">${statusPill(student.studentStatus)}<span>${t("dashboard.registrationDate")}: ${date(student.admissionDate)}</span></div>
-        <dl class="detail-grid">
-          <div><dt>E-posta</dt><dd>${esc(student.email || "—")}</dd></div><div><dt>Telefon</dt><dd>${esc(student.phoneNumber || "—")}</dd></div>
-          <div><dt>Doğum tarihi</dt><dd>${date(student.dateOfBirth)}</dd></div><div><dt>Uyruk</dt><dd>${esc(student.nationality || "—")}</dd></div>
-          <div><dt>${t("students.charges")}</dt><dd>${number(student.chargeCount)}</dd></div><div><dt>${t("students.payments")}</dt><dd>${number(student.paymentCount)}</dd></div>
-        </dl>
-        <h3>${t("students.roomHistory")}</h3>
-        ${assignments.length ? `<div class="table-wrap"><table><thead><tr><th>ODA / YATAK</th><th>BAŞLANGIÇ</th><th>BİTİŞ / DURUM</th></tr></thead><tbody>${assignments.join("")}</tbody></table></div>` : empty(t("students.noAssignments"), "")}
-        <div class="form-actions"><button class="button button-secondary" type="button" data-close>${t("common.close")}</button>${isManager() && student.studentStatus !== "Departed" ? `<button class="button button-primary" type="button" data-detail-edit="${student.studentID}">Düzenle</button>` : ""}</div>
-      </div>`;
-    modal.querySelectorAll("[data-close]").forEach(button => button.addEventListener("click", () => modal.close()));
-    modal.querySelector("[data-detail-edit]")?.addEventListener("click", event => {
-      const studentId = Number(event.currentTarget.dataset.detailEdit);
-      modal.close();
-      openForm("student", studentId);
-    });
-    modal.showModal();
-  } catch (error) {
-    toast(error.message, true);
-  }
+  const student = await api(`/api/students/${id}`);
+  const [activities, finances] = await Promise.all([
+    isManager() ? Promise.all([api(`/api/entry-exit/?studentId=${id}&limit=20`), api(`/api/leave-requests/?studentId=${id}`), api(`/api/departures/?studentId=${id}`)]) : Promise.resolve([[], [], []]),
+    isFinance() ? Promise.all([api(`/api/finance/charges?studentId=${id}&page=1&pageSize=50`), api(`/api/finance/payments?studentId=${id}&page=1&pageSize=50`)]) : Promise.resolve(null)
+  ]);
+  const [movements, leaves, departures] = activities;
+  const [charges, payments] = finances || [null, null];
+  const currentAssignment = (student.assignments || []).find(item => !item.endDate);
+  const assignmentRows = (student.assignments || []).map(item => `<tr><td>${esc(item.room || "—")}</td><td>${date(item.startDate)}</td><td>${item.endDate ? date(item.endDate) : statusPill("Active")}</td></tr>`);
+  const movementRows = movements.map(item => `<tr><td>${statusPill(item.eventType)}</td><td>${dateTime(item.eventDateTime)}</td><td>${esc(item.notes || "—")}</td></tr>`);
+  const leaveRows = leaves.map(item => `<tr><td>${dateTime(item.startDate)}</td><td>${dateTime(item.endDate)}</td><td>${esc(item.reason || "—")}</td><td>${statusPill(item.requestStatus)}</td></tr>`);
+  const departureRows = departures.map(item => `<tr><td>${date(item.departureDate)}</td><td>${esc(item.reason || "—")}</td><td>${dateTime(item.processedAt)}</td></tr>`);
+  const chargeRows = charges?.items.map(item => `<tr><td>${esc(item.chargeType)}</td><td>${date(item.issuedAt)}</td><td>${money(item.amount)}</td><td>${money(item.balance)}</td><td>${statusPill(item.chargeStatus)}</td></tr>`) || [];
+  const paymentRows = payments?.items.map(item => `<tr><td>${dateTime(item.paymentDate)}</td><td>${esc(displayValue("paymentMethods", item.paymentMethod))}</td><td>${money(item.amount)}</td><td>${money(item.remaining)}</td><td>${statusPill(item.paymentStatus)}</td></tr>`) || [];
+  renderBreadcrumbs([{ label: "Genel Bakış", view: "dashboard" }, { label: "Öğrenciler", view: "students" }, { label: personName(student) }]);
+  const actions = `${isManager() && student.studentStatus !== "Departed" ? `<button class="button button-secondary" type="button" data-edit-student="${student.studentID}">${icon("user", 17)} Kaydı düzenle</button>` : ""}${isManager() && student.studentStatus === "Active" ? `<button class="button button-primary" type="button" data-open="assignment">${icon("bed", 17)} Yatak ata</button>` : ""}`;
+  page.innerHTML = `<div class="detail-backline"><button class="button button-quiet" type="button" data-student-back>${icon("back", 17)} Öğrenci listesine dön</button><div class="heading-actions">${actions}</div></div>
+    <section class="student-profile-hero"><span class="student-profile-avatar">${esc(initials(personName(student)))}</span><div><p class="section-eyebrow">ÖĞRENCİ PROFİLİ · ${esc(student.studentNumber)}</p><h1>${esc(personName(student))}</h1><div class="student-profile-meta">${statusPill(student.studentStatus)}<span>Kayıt ${date(student.admissionDate)}</span>${currentAssignment ? `<span>${icon("building", 16)} ${esc(currentAssignment.room)}</span>` : `<span>Etkin yatak ataması yok</span>`}</div></div></section>
+    <nav class="detail-anchor-nav" aria-label="Öğrenci profili bölümleri"><a href="#student-information">Genel bilgiler</a><a href="#student-placement">Yatak geçmişi</a>${isManager() ? `<a href="#student-operations">İzin ve hareketler</a>` : ""}${isFinance() ? `<a href="#student-finances">Finans</a>` : ""}</nav>
+    <section class="profile-layout student-profile-layout" id="student-information"><article class="panel profile-card"><header class="panel-header"><div><h2 class="panel-title">Kişisel bilgiler</h2><p class="panel-subtitle">Öğrenci kayıt profilinden</p></div></header><dl class="profile-details"><div><dt>Öğrenci numarası</dt><dd>${esc(student.studentNumber)}</dd></div><div><dt>Durum</dt><dd>${statusPill(student.studentStatus)}</dd></div><div><dt>E-posta</dt><dd>${esc(student.email || "—")}</dd></div><div><dt>Telefon</dt><dd>${esc(student.phoneNumber || "—")}</dd></div><div><dt>Doğum tarihi</dt><dd>${date(student.dateOfBirth)}</dd></div><div><dt>Uyruk</dt><dd>${esc(student.nationality || "—")}</dd></div><div><dt>Kayıt tarihi</dt><dd>${date(student.admissionDate)}</dd></div><div><dt>Güncel yerleşim</dt><dd>${esc(currentAssignment?.room || "Atanmamış")}</dd></div></dl></article>
+      <article class="panel profile-card" id="student-placement"><header class="panel-header"><div><h2 class="panel-title">Yurt yerleşimi</h2><p class="panel-subtitle">Güncel kayıt ve geçmiş atamalar</p></div><span class="count-badge">${number(student.assignments?.length || 0)}</span></header><div class="student-detail-body">${assignmentRows.length ? `<div class="table-wrap"><table><thead><tr><th>BİNA / ODA / YATAK</th><th>BAŞLANGIÇ</th><th>BİTİŞ / DURUM</th></tr></thead><tbody>${assignmentRows.join("")}</tbody></table></div>` : empty("Yatak geçmişi yok", "Atama oluştuğunda burada listelenir.")}</div></article></section>
+    ${isManager() ? `<section class="profile-layout student-profile-layout" id="student-operations"><article class="panel"><header class="panel-header"><div><h2 class="panel-title">Giriş ve çıkış geçmişi</h2><p class="panel-subtitle">${number(movements.length)} son kayıt</p></div></header>${movementRows.length ? table(["HAREKET", "ZAMAN", "NOT"], movementRows) : `<div class="panel-body">${empty("Hareket kaydı yok", "Yeni kayıtlar burada görünür.")}</div>`}</article><article class="panel"><header class="panel-header"><div><h2 class="panel-title">İzin geçmişi</h2><p class="panel-subtitle">${number(leaves.length)} kayıt</p></div></header>${leaveRows.length ? table(["BAŞLANGIÇ", "BİTİŞ", "NEDEN", "DURUM"], leaveRows) : `<div class="panel-body">${empty("İzin kaydı yok", "İzin kayıtları burada görünür.")}</div>`}${departureRows.length ? `<div class="panel-subsection"><h3>Ayrılış kaydı</h3>${table(["TARİH", "NEDEN", "İŞLENDİ"], departureRows)}</div>` : ""}</article></section>` : ""}
+    ${isFinance() ? `<section class="panel student-finance-panel" id="student-finances"><header class="panel-header"><div><h2 class="panel-title">Finansal kayıtlar</h2><p class="panel-subtitle">Yalnızca finans rolü olan kullanıcılar görebilir</p></div></header><div class="finance-record-grid"><section><h3>Ücretler <span>${number(charges.total)} kayıt</span></h3>${chargeRows.length ? table(["ÜCRET", "DÜZENLEME", "TUTAR", "KALAN", "DURUM"], chargeRows) : `<div class="panel-body">${empty("Ücret kaydı yok", "Bu öğrenci için ücret bulunmuyor.")}</div>`}</section><section><h3>Ödemeler <span>${number(payments.total)} kayıt</span></h3>${paymentRows.length ? table(["ZAMAN", "YÖNTEM", "TUTAR", "KALAN", "DURUM"], paymentRows) : `<div class="panel-body">${empty("Ödeme kaydı yok", "Bu öğrenci için ödeme bulunmuyor.")}</div>`}</section></div></section>` : ""}`;
 }
 
 async function handleClick(event) {
@@ -498,20 +731,40 @@ async function handleClick(event) {
     closeAccountMenus();
     if (action === "logout") return logout();
     if (action === "settings") return openForm("account-settings");
-    if (action === "profile") return loadView("profile");
+    if (action === "profile") return navigate("profile");
   }
+  const routeView = event.target.closest("[data-route-view]");
+  if (routeView) return navigate(routeView.dataset.routeView, { buildingId: Number(routeView.dataset.buildingId) || null });
+  const routeBack = event.target.closest("[data-route-back]");
+  if (routeBack) {
+    const backView = routeBack.dataset.routeBack;
+    return navigate(backView, { buildingId: Number(routeBack.dataset.buildingId) || null });
+  }
+  const openBuilding = event.target.closest("[data-open-building]");
+  if (openBuilding) return navigate("building-detail", { buildingId: Number(openBuilding.dataset.openBuilding) });
+  const openRoom = event.target.closest("[data-open-room]");
+  if (openRoom) return navigate("room-detail", { buildingId: Number(openRoom.dataset.buildingId), roomId: Number(openRoom.dataset.openRoom) });
+  const assignBed = event.target.closest("[data-assign-bed]");
+  if (assignBed) return openForm("assignment", null, [], Number(assignBed.dataset.assignBed));
+  const bedStudent = event.target.closest("[data-bed-student]");
+  if (bedStudent) return navigate("student-detail", { studentId: Number(bedStudent.dataset.bedStudent) });
   const view = event.target.closest("[data-view]");
-  if (view) return loadView(view.dataset.view);
+  if (view) return navigate(view.dataset.view);
+  const routeStudent = event.target.closest("[data-view-student]");
+  if (routeStudent) return navigate("student-detail", { studentId: Number(routeStudent.dataset.viewStudent) });
+  if (event.target.closest("[data-student-back]")) return navigate("students");
   if (event.target.closest("[data-reload]")) return loadView(state.view);
   const studentPage = event.target.closest("[data-student-page]");
   if (studentPage) {
     state.studentPage = Number(studentPage.dataset.studentPage);
     return renderStudents();
   }
-  const studentDetails = event.target.closest("[data-view-student]");
-  if (studentDetails) return renderStudentDetails(Number(studentDetails.dataset.viewStudent));
   const open = event.target.closest("[data-open]");
-  if (open) return openForm(open.dataset.open);
+  if (open) {
+    const type = open.dataset.open;
+    if (type === "assignment" && open.dataset.bedId) return openForm(type, null, [], Number(open.dataset.bedId));
+    return openForm(type);
+  }
   const editStudent = event.target.closest("[data-edit-student]");
   if (editStudent) return openForm("student", Number(editStudent.dataset.editStudent));
   const editRoles = event.target.closest("[data-edit-user-roles]");
@@ -647,6 +900,7 @@ async function handleSubmit(event) {
   if (submit) { submit.disabled = true; submit.dataset.label = submit.textContent; submit.textContent = "Kaydediliyor…"; }
   try {
     await performAction(action, data, form);
+    state.dormitoryCache = null;
     if (["login", "bootstrap"].includes(action))
       form.querySelectorAll('input[type="password"]').forEach(input => { input.value = ""; });
     if (form.closest("dialog")?.open) {
@@ -739,9 +993,13 @@ function successMessage(action) {
     "leave-create": "İzin kaydı oluşturuldu.", "movement-create": "Hareket kaydı eklendi.", "staff-create": "Personel kaydedildi.", "user-create": "Kullanıcı hesabı oluşturuldu.", "user-roles": "Kullanıcı rolleri güncellendi.", "account-password": t("account.passwordUpdated") })[action] || "İşlem tamamlandı.";
 }
 
-async function openForm(type, id = null, selectedRoles = []) {
+async function openForm(type, id = null, selectedRoles = [], selectedBedId = null) {
   let reference = {};
   try {
+    if (type === "room" && state.view === "building-detail") reference.selectedBuildingID = state.buildingId;
+    if (type === "bed" && state.view === "room-detail") reference.selectedRoomID = state.roomId;
+    if (type === "assignment") reference.selectedBedID = selectedBedId;
+    if (type === "assignment" && state.view === "student-detail") reference.selectedStudentID = state.studentId;
     if (["student", "assignment", "departure", "fee", "payment", "allocation", "leave", "movement"].includes(type)) {
       reference.students = (await api("/api/students/?page=1&pageSize=100")).items;
     }
@@ -765,7 +1023,7 @@ async function openForm(type, id = null, selectedRoles = []) {
 
 function renderForm(type, refs, id, selectedRoles) {
   const record = refs.student || {};
-  const options = (items, value, label, placeholder = "Seçin") => `<option value="">${esc(placeholder)}</option>${items.map(item => `<option value="${esc(item[value])}">${esc(typeof label === "function" ? label(item) : item[label])}</option>`).join("")}`;
+  const options = (items, value, label, placeholder = "Seçin", selectedValue = null) => `<option value="">${esc(placeholder)}</option>${items.map(item => `<option value="${esc(item[value])}" ${String(item[value]) === String(selectedValue) ? "selected" : ""}>${esc(typeof label === "function" ? label(item) : item[label])}</option>`).join("")}`;
   const field = (label, name, value = "", typeName = "text", required = false, attrs = "") => {
     if (typeName === "date" || typeName === "datetime-local") {
       return window.YurtDatePicker.createField(label, name, value, typeName, required, attrs);
@@ -783,7 +1041,7 @@ function renderForm(type, refs, id, selectedRoles) {
     return "<label>" + esc(label) + '<input name="' + esc(name) + '" type="' + esc(typeName) + '" value="' + esc(value) + '"' +
       (required ? " required" : "") + " " + attrs + "></label>";
   };
-  const select = (label, name, items, valueKey, labelKey, required = true, placeholder = "Seçin") => `<label>${esc(label)}<select name="${esc(name)}" ${required ? "required" : ""}>${options(items, valueKey, labelKey, placeholder)}</select></label>`;
+  const select = (label, name, items, valueKey, labelKey, required = true, placeholder = "Seçin", selectedValue = null) => `<label>${esc(label)}<select name="${esc(name)}" ${required ? "required" : ""}>${options(items, valueKey, labelKey, placeholder, selectedValue)}</select></label>`;
   let title = "Yeni kayıt", subtitle = "Bilgileri girip kaydedin.", action = "", body = "";
 
   switch (type) {
@@ -799,17 +1057,17 @@ function renderForm(type, refs, id, selectedRoles) {
       break;
     case "room":
       title = "Oda ekle"; action = "room-create";
-      body = `<div class="form-grid">${select("Bina", "buildingID", refs.buildings.filter(x => x.isActive), "buildingID", "buildingName")}${field("Oda numarası", "roomNumber", "", "text", true, "maxlength=20")}${field("Kat", "floorNumber", "", "number")}${field("Oda türü", "roomType", "Standart", "text", true, "maxlength=30")}</div>`;
+      body = `<div class="form-grid">${select("Bina", "buildingID", refs.buildings.filter(x => x.isActive), "buildingID", "buildingName", true, "Seçin", refs.selectedBuildingID)}${field("Oda numarası", "roomNumber", "", "text", true, "maxlength=20")}${field("Kat", "floorNumber", "", "number")}${field("Oda türü", "roomType", "Standart", "text", true, "maxlength=30")}</div>`;
       break;
     case "bed":
       title = "Yatak ekle"; action = "bed-create";
-      body = `<div class="form-grid">${select("Oda", "roomID", refs.rooms.filter(x => x.isActive), "roomID", x => `${x.buildingName} / ${x.roomNumber}`)}${field("Yatak numarası", "bedNumber", "", "text", true, "maxlength=20")}</div>`;
+      body = `<div class="form-grid">${select("Oda", "roomID", refs.rooms.filter(x => x.isActive), "roomID", x => `${x.buildingName} / ${x.roomNumber}`, true, "Seçin", refs.selectedRoomID)}${field("Yatak numarası", "bedNumber", "", "text", true, "maxlength=20")}</div>`;
       break;
     case "assignment": {
       title = "Yatak ataması"; action = "assignment-create";
       const activeStudents = refs.students.filter(x => x.studentStatus === "Active");
       const freeBeds = refs.beds.filter(x => x.isActive && x.roomIsActive && x.buildingIsActive && !x.student);
-      body = `<div class="form-grid">${select("Öğrenci", "studentID", activeStudents, "studentID", x => `${x.studentNumber} · ${personName(x)}`)}${select("Boş yatak", "bedID", freeBeds, "bedID", x => `${x.buildingName} / ${x.roomNumber} / ${x.bedNumber}`)}${field("Atama başlangıcı", "startDate", window.YurtDatePicker.todayDate(), "date", true)}<label class="span-2">Not<textarea name="assignmentNotes" maxlength="500" placeholder="İsteğe bağlı"></textarea></label></div><div class="inline-note" style="margin-top:12px">Aktif atama varsa aynı işlem eski yatağı seçilen tarihte kapatır ve yeni yatağı açar. Tarih aralığı [başlangıç, bitiş) olarak değerlendirilir.</div>`;
+      body = `<div class="form-grid">${select("Öğrenci", "studentID", activeStudents, "studentID", x => `${x.studentNumber} · ${personName(x)}`, true, "Seçin", refs.selectedStudentID)}${select("Boş yatak", "bedID", freeBeds, "bedID", x => `${x.buildingName} / ${x.roomNumber} / ${x.bedNumber}`, true, "Seçin", refs.selectedBedID)}${field("Atama başlangıcı", "startDate", window.YurtDatePicker.todayDate(), "date", true)}<label class="span-2">Not<textarea name="assignmentNotes" maxlength="500" placeholder="İsteğe bağlı"></textarea></label></div><div class="inline-note" style="margin-top:12px">Aktif atama varsa aynı işlem eski yatağı seçilen tarihte kapatır ve yeni yatağı açar. Tarih aralığı [başlangıç, bitiş) olarak değerlendirilir.</div>`;
       break;
     }
     case "departure":

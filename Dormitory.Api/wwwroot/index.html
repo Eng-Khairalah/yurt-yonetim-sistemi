@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101a36">
-  <meta name="description" content="Yurt yönetimi için güvenli öğrenci, oda ve finans yönetim paneli.">
+  <meta name="theme-color" content="#142d46">
+  <meta name="description" content="Yurt yaşamı için güvenli öğrenci, bina ve operasyon yönetimi.">
   <title>Yurt Yönetim Sistemi</title>
   <link rel="stylesheet" href="/styles.css">
   <script src="/i18n.js" defer></script>
@@ -20,24 +20,44 @@
   </div>
 
   <main id="auth-screen" class="auth-screen" hidden>
-    <section class="auth-intro">
-      <div class="brand-lockup"><span class="brand-mark">Y</span><span>Yurt Yönetim Sistemi</span></div>
-      <div class="intro-copy">
-        <p class="eyebrow">KAMPÜS YAŞAMI, TEK YERDE</p>
-        <h1>Yurdunuzu daha kolay yönetin.</h1>
-        <p>Öğrenci kayıtları, oda planı ve günlük yurt operasyonları için güvenli çalışma alanı.</p>
+    <section class="auth-visual" aria-label="Yurt yaşamından temsili illüstrasyonlar">
+      <a class="brand-lockup" href="/" aria-label="Yurt Yönetim Sistemi ana sayfa">
+        <span class="brand-mark">Y</span><span>Yurt Yönetim Sistemi<small>BAĞIMSIZ AKADEMİK PROJE</small></span>
+      </a>
+      <div class="auth-slides" id="auth-slides" aria-live="off">
+        <figure class="auth-slide is-active" data-slide="0" aria-hidden="false">
+          <img src="/assets/dorm-exterior-placeholder.svg?v=2" alt="Erzurum kış manzarasında öğrenci yurdu için temsili illüstrasyon">
+          <figcaption><span>01 / YERLEŞKE</span><strong>Güvenli yaşam, güçlü gelecek.</strong></figcaption>
+        </figure>
+        <figure class="auth-slide" data-slide="1" aria-hidden="true">
+          <img src="/assets/dorm-room-placeholder.svg?v=2" alt="Öğrenci odası düzeni için temsili illüstrasyon">
+          <figcaption><span>02 / YAŞAM ALANI</span><strong>Her öğrenci için düzenli bir yaşam alanı.</strong></figcaption>
+        </figure>
+        <figure class="auth-slide" data-slide="2" aria-hidden="true">
+          <img src="/assets/dorm-study-placeholder.svg?v=2" alt="Ortak çalışma alanı için temsili illüstrasyon">
+          <figcaption><span>03 / ORTAK ALAN</span><strong>Günlük yurt yaşamı tek bir yerde.</strong></figcaption>
+        </figure>
       </div>
-      <div class="intro-footer"><span class="status-dot"></span> Güvenli yönetici erişimi</div>
+      <div class="auth-visual-bottom">
+        <div class="intro-copy"><p class="eyebrow">ÖĞRENCİ YURTLARI İÇİN YÖNETİM ALANI</p><h1>Güvenli yaşam,<br>güçlü gelecek.</h1><p>Öğrenci yurtlarında modern ve güvenilir yönetim.</p></div>
+        <div class="slide-controls" aria-label="Görsel seçimi">
+          <button class="slide-arrow" type="button" data-slide-step="-1" aria-label="Önceki görsel">‹</button>
+          <div class="slide-dots"><button type="button" data-slide-select="0" aria-label="Yurt dış görünüşü görseli" aria-pressed="true"></button><button type="button" data-slide-select="1" aria-label="Öğrenci odası görseli" aria-pressed="false"></button><button type="button" data-slide-select="2" aria-label="Çalışma alanı görseli" aria-pressed="false"></button></div>
+          <button class="slide-arrow" type="button" data-slide-step="1" aria-label="Sonraki görsel">›</button>
+        </div>
+        <p class="asset-disclaimer">Temsili görsel yer tutucuları · GSB/KYK ile resmî bağlantısı yoktur</p>
+      </div>
+      <div class="auth-visual-credit">Erzurum ve yurt yaşamından esinlenen özgün vektör çizimler</div>
     </section>
     <section class="auth-panel">
       <div class="auth-card">
-        <div class="auth-card-top"><span class="eyebrow">YÖNETİM PANELİ</span><span class="auth-emblem">✦</span></div>
+        <div class="auth-card-top"><span class="eyebrow">GÜVENLİ YÖNETİCİ ERİŞİMİ</span><span class="auth-emblem" aria-hidden="true">Y</span></div>
         <h2 id="auth-title">Tekrar hoş geldiniz</h2>
         <p id="auth-subtitle" class="muted">Devam etmek için hesabınıza giriş yapın.</p>
-        <div id="connection-message" class="connection-message" hidden></div>
+        <div id="connection-message" class="connection-message" role="alert" hidden></div>
         <form id="login-form" class="stack-form" data-action="login" novalidate>
           <label>Kullanıcı adı<input name="userName" autocomplete="username" required placeholder="Kullanıcı adınız"></label>
-          <label>Parola<input name="password" type="password" autocomplete="current-password" required placeholder="Parolanız"></label>
+          <label>Parola<span class="password-control"><input name="password" id="login-password" type="password" autocomplete="current-password" required placeholder="Parolanız"><button type="button" data-toggle-password="login-password" aria-label="Parolayı göster" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></span></label>
           <button class="button button-primary button-wide" type="submit">Giriş yap <span aria-hidden="true">→</span></button>
         </form>
         <div id="bootstrap-wrap" hidden>
@@ -45,39 +65,47 @@
           <p class="muted small">Henüz yönetici hesabı yok. Kurulum anahtarı sunucu ortam değişkeninde olmalıdır.</p>
           <form id="bootstrap-form" class="stack-form" data-action="bootstrap" novalidate>
             <label>Kurulum anahtarı<input name="bootstrapSecret" type="password" autocomplete="off" required placeholder="Sunucu kurulum anahtarı"></label>
-            <label>Yönetici kullanıcı adı<input name="userName" autocomplete="username" minlength="3" maxlength="100" required placeholder="en az 3 karakter"></label>
-            <label>Parola<input name="password" type="password" autocomplete="new-password" minlength="12" required placeholder="en az 12 karakter"></label>
+            <label>Yönetici kullanıcı adı<input name="userName" autocomplete="username" minlength="3" maxlength="100" required placeholder="En az 3 karakter"></label>
+            <label>Parola<input name="password" type="password" autocomplete="new-password" minlength="12" required placeholder="En az 12 karakter"></label>
             <button class="button button-primary button-wide" type="submit">Yönetici hesabı oluştur <span aria-hidden="true">→</span></button>
           </form>
         </div>
         <p class="auth-footnote">Erişim sorunları için sistem yöneticinize başvurun.</p>
       </div>
-      <div class="auth-copyright">© 2026 Yurt Yönetim Sistemi</div>
+      <div class="auth-copyright">© 2026 · Bağımsız yurt yönetimi akademik projesi</div>
     </section>
   </main>
 
   <div id="app-shell" class="app-shell" hidden>
     <aside id="sidebar" class="sidebar">
-      <div class="sidebar-brand"><span class="brand-mark">Y</span><div><strong>Yurt</strong><small>YÖNETİM SİSTEMİ</small></div></div>
-      <div class="nav-label">ÇALIŞMA ALANI</div>
+      <button class="sidebar-brand" type="button" data-view="dashboard" aria-label="Genel Bakış">
+        <span class="brand-mark">Y</span><span><strong>Yurt Yönetimi</strong><small>YÖNETİM ALANI</small></span>
+      </button>
       <nav id="main-nav" class="main-nav" aria-label="Ana menü">
-        <button class="nav-item active" data-view="dashboard"><span class="nav-icon">⌂</span><span>Genel Bakış</span></button>
-        <button class="nav-item" data-view="students"><span class="nav-icon">♙</span><span>Öğrenciler</span></button>
-        <button class="nav-item" data-view="rooms"><span class="nav-icon">▦</span><span>Odalar ve Yataklar</span></button>
-        <button class="nav-item manager-only" data-view="assignments"><span class="nav-icon">⇄</span><span>Yatak Atamaları</span></button>
-        <button class="nav-item manager-only" data-view="departures"><span class="nav-icon">↗</span><span>Ayrılış İşlemleri</span></button>
-        <button class="nav-item finance-only" data-view="finance"><span class="nav-icon">₺</span><span>Ücret ve Ödemeler</span></button>
-        <button class="nav-item manager-only" data-view="operations"><span class="nav-icon">◷</span><span>İzin ve Hareketler</span></button>
-      </nav>
-      <div class="nav-label nav-label-lower">YÖNETİM</div>
-      <nav class="main-nav" aria-label="Yönetim menüsü">
-        <button class="nav-item" data-view="reports"><span class="nav-icon">▤</span><span>Raporlar</span></button>
-        <button class="nav-item manager-only" data-view="staff"><span class="nav-icon">♧</span><span>Personel</span></button>
-        <button class="nav-item admin-only" data-view="users"><span class="nav-icon">⚙</span><span>Kullanıcılar</span></button>
-        <button class="nav-item admin-only" data-view="audit"><span class="nav-icon">◷</span><span>İşlem Geçmişi</span></button>
+        <p class="nav-label">ÇALIŞMA ALANI</p>
+        <button class="nav-item active" data-view="dashboard"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="5" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/></svg><span>Genel Bakış</span></button>
+        <details class="nav-group" open><summary>Yurt yönetimi <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></summary>
+          <button class="nav-item" data-view="buildings"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V5l7-3 7 3v16M9 9h.01M15 9h.01M9 13h.01M15 13h.01M10 21v-4h4v4"/></svg><span>Binalar ve odalar</span></button>
+          <button class="nav-item manager-only" data-view="assignments"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7h12m-4-4 4 4-4 4M16 17H4m4-4-4 4 4 4"/></svg><span>Yatak atamaları</span></button>
+        </details>
+        <details class="nav-group" open><summary>Öğrenci yönetimi <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></summary>
+          <button class="nav-item" data-view="students"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM20 8v6m3-3h-6"/></svg><span>Öğrenciler</span></button>
+          <button class="nav-item manager-only" data-view="departures"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3m10-9h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg><span>Ayrılış işlemleri</span></button>
+          <button class="nav-item manager-only" data-view="operations"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>İzin ve hareketler</span></button>
+        </details>
+        <details class="nav-group finance-group"><summary>Mali yönetim <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+          <span class="finance-only nav-group-badge">ROL</span></summary>
+          <button class="nav-item finance-only" data-view="finance"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18m-13 5h3"/></svg><span>Ücret ve ödemeler</span></button>
+        </details>
+        <details class="nav-group"><summary>Analiz ve yönetim <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></summary>
+          <button class="nav-item" data-view="reports"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5m0 14h17M8 16v-4m4 4V7m4 9v-6m4 6V4"/></svg><span>Raporlar</span></button>
+          <button class="nav-item manager-only" data-view="staff"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m6-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm11 10v-2a4 4 0 0 0-3-3.87m-1-11a4 4 0 0 1 0 7.75"/></svg><span>Personel</span></button>
+          <button class="nav-item admin-only" data-view="users"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M3 21v-2a6 6 0 0 1 12 0v2m4-14v6m3-3h-6"/></svg><span>Kullanıcılar ve roller</span></button>
+          <button class="nav-item admin-only" data-view="audit"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM8 8h8M8 12h8m-8 4h5"/></svg><span>İşlem geçmişi</span></button>
+        </details>
       </nav>
       <div class="sidebar-bottom">
-        <div class="sidebar-help"><span class="help-icon">?</span><div><strong>Yardıma mı ihtiyacınız var?</strong><small>Yönetici ekibinize ulaşın</small></div><span class="help-arrow">↗</span></div>
+        <div class="sidebar-help"><span class="help-icon" aria-hidden="true">i</span><div><strong>Yardım ve destek</strong><small>Sistem yöneticinize başvurun</small></div></div>
         <div class="account-menu-wrap sidebar-account" data-account-wrap>
         <button class="profile-button" id="profile-button" type="button" data-account-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Profil menüsünü aç" data-i18n-aria-label="account.menu">
           <span class="avatar" id="profile-avatar">Y</span>
@@ -97,7 +125,7 @@
     <section class="workspace">
       <header class="topbar">
         <button class="mobile-menu" id="mobile-menu" aria-label="Menüyü aç">☰</button>
-        <div class="breadcrumbs"><span>Yurt Yönetimi</span><span class="crumb-separator">/</span><strong id="current-page-title">Genel Bakış</strong></div>
+        <nav class="breadcrumbs" id="breadcrumbs" aria-label="İçerik yolu"><span>Yurt Yönetimi</span><span class="crumb-separator" aria-hidden="true">/</span><strong id="current-page-title">Genel Bakış</strong></nav>
         <div class="topbar-actions">
           <div class="today-label"><span class="today-dot"></span><span id="today-date"></span></div>
           <button class="icon-button" id="refresh-button" title="Yenile" aria-label="Yenile">↻</button>

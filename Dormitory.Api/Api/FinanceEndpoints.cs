@@ -32,12 +32,13 @@ public static class FinanceEndpoints
             });
         });
 
-        finance.MapGet("/charges", async (string? search, string? status, int page, int pageSize,
+        finance.MapGet("/charges", async (string? search, string? status, int page, int pageSize, int? studentId,
             DormitoryDbContext db, CancellationToken ct) =>
         {
             page = Math.Max(1, page);
             pageSize = Math.Clamp(pageSize <= 0 ? 25 : pageSize, 1, 100);
             var query = db.FeeCharges.AsNoTracking().Include(x => x.Student).AsQueryable();
+            if (studentId.HasValue) query = query.Where(x => x.StudentID == studentId.Value);
             if (!string.IsNullOrWhiteSpace(status)) query = query.Where(x => x.ChargeStatus == status);
             if (!string.IsNullOrWhiteSpace(search))
             {
@@ -106,12 +107,13 @@ public static class FinanceEndpoints
             return Results.NoContent();
         });
 
-        finance.MapGet("/payments", async (string? search, int page, int pageSize,
+        finance.MapGet("/payments", async (string? search, int page, int pageSize, int? studentId,
             DormitoryDbContext db, CancellationToken ct) =>
         {
             page = Math.Max(1, page);
             pageSize = Math.Clamp(pageSize <= 0 ? 25 : pageSize, 1, 100);
             var query = db.Payments.AsNoTracking().Include(x => x.Student).AsQueryable();
+            if (studentId.HasValue) query = query.Where(x => x.StudentID == studentId.Value);
             if (!string.IsNullOrWhiteSpace(search))
             {
                 var term = search.Trim();

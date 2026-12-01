@@ -1,0 +1,7 @@
+# Tasarım görselleri ve kullanım izinleri
+
+Giriş sayfasındaki üç görsel (`dorm-exterior-placeholder.svg`, `dorm-room-placeholder.svg`, `dorm-study-placeholder.svg`) bu akademik proje için özgün olarak hazırlanan yerel vektör çizimleridir. Arayüzde “temsili görsel · yer tutucu” ibaresi görünür. Gerçek yurt fotoğrafı oldukları ileri sürülmez; GSB/KYK logosu veya resmî kurum markası kullanılmaz.
+
+İlham için kullanıcı tarafından verilen [Nurettin Topçu yurdu](https://kygm.gsb.gov.tr/ajax/tesispopup.aspx?id=025194503&il=erzurum) ve [Oğuzhan Yaşar yurdu](https://kygm.gsb.gov.tr/ajax/tesispopup.aspx?id=025194504&il=erzurum) sayfaları incelendi. Sayfalardaki görseller için yeniden kullanım lisansı doğrulanamadığından indirilmedi, kopyalanmadı veya projeye eklenmedi. GSB Tesis Haritası, kurumsal içeriklerin yazılı izin olmadan kopyalanıp yayımlanamayacağını belirtiyor: [Gizlilik ve Bilgi Güvenliği](https://gsbharita.gsb.gov.tr/Home/Privacy). GSB mobil uygulama politikasında da uygulama içeriklerinin telif hakkı Bakanlığa aittir ve izinsiz yeniden yayım yasaklanmıştır: [Mobil Uygulama Kullanım Politikası](https://www.gsb.gov.tr/tr/sayfa/3554-mobil-uygulama-kullanim-politikasi).
+
+Bu yer tutucular yalnızca hakları doğrulanmış, kullanım izni alınmış veya proje sahibinin sağladığı görsellerle değiştirilebilir. Yeni bir görsel eklendiğinde kaynak, lisans/izin kapsamı ve varsa atıf koşulları bu dosyada belgelenmelidir.

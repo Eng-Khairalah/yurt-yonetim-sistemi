@@ -22,7 +22,7 @@ public static class DormitoryEndpoints
             var activeRooms = await db.Rooms.CountAsync(x => x.IsActive && x.Building!.IsActive, ct);
             var totalBeds = await db.Beds.CountAsync(ct);
             var activeBeds = await db.Beds.CountAsync(x => x.IsActive && x.Room!.IsActive && x.Room.Building!.IsActive, ct);
-            var occupiedBeds = await db.RoomAssignments.Where(x => x.EndDate == null && x.Student!.StudentStatus == "Active"
+            var occupiedBeds = await db.RoomAssignments.Where(x => x.EndDate == null
                     && x.Bed!.IsActive && x.Bed.Room!.IsActive && x.Bed.Room.Building!.IsActive)
                 .Select(x => x.BedID).Distinct().CountAsync(ct);
             var pendingLeaves = await db.LeaveRequests.CountAsync(x => x.RequestStatus == "Pending", ct);
@@ -286,7 +286,7 @@ public static class DormitoryEndpoints
                 beds = room.Beds.OrderBy(x => x.BedNumber).Select(bed => new
                 {
                     bed.BedID, bed.BedNumber, bed.IsActive,
-                    student = bed.Assignments.Select(a => new { a.Student!.StudentID, a.Student.StudentNumber, a.Student.FirstName, a.Student.LastName }).FirstOrDefault()
+                    student = bed.Assignments.Select(a => new { a.Student!.StudentID, a.Student.StudentNumber, a.Student.FirstName, a.Student.LastName, a.StartDate }).FirstOrDefault()
                 })
             }));
         });
