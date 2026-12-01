@@ -38,7 +38,9 @@ async function api(url, options = {}) {
     ...options,
     headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...(options.headers || {}) }
   });
-  if (response.status === 401) {
+  const isLoginAttempt = url === "/api/auth/login" &&
+    String(options.method || "GET").toUpperCase() === "POST";
+  if (response.status === 401 && !isLoginAttempt) {
     showAuth();
     throw new Error("Oturumunuz sona erdi. Yeniden giriş yapın.");
   }
