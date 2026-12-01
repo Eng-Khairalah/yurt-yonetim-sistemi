@@ -39,6 +39,26 @@
       paymentMethods: {
         "Bank Transfer": "Banka havalesi", Cash: "Nakit", Card: "Kart", Online: "Çevrim içi"
       },
+      datePicker: {
+        previousMonth: "Önceki ay",
+        nextMonth: "Sonraki ay",
+        openCalendar: "Takvimi aç",
+        calendarFor: "Takvim:",
+        today: "Bugün",
+        required: "Bu alan zorunludur.",
+        invalidDate: "GG.AA.YYYY biçiminde geçerli bir tarih girin.",
+        invalidDateTime: "GG.AA.YYYY SS:dd biçiminde geçerli bir tarih ve saat girin.",
+        invalidNumber: "Geçerli bir sayı girin."
+      },
+      validation: {
+        required: "Bu alan zorunludur.",
+        email: "Geçerli bir e-posta adresi girin.",
+        minLength: "En az {count} karakter girin.",
+        maxLength: "En fazla {count} karakter girin.",
+        minimum: "Değer en az {value} olmalıdır.",
+        maximum: "Değer en fazla {value} olmalıdır.",
+        step: "Değer {step} adımlarıyla girilmelidir."
+      },
       auditOperations: { Insert: "Kayıt oluşturuldu", Update: "Kayıt güncellendi", Delete: "Kayıt silindi" },
       auditTables: {
         Students: "Öğrenciler", Buildings: "Binalar", Rooms: "Odalar", Beds: "Yataklar",
@@ -127,12 +147,74 @@
         no: "Hayır"
       }
     },
-    en: { copy: {} },
-    ar: { copy: {} }
+    en: {
+      copy: {},
+      datePicker: {
+        previousMonth: "Previous month",
+        nextMonth: "Next month",
+        openCalendar: "Open calendar",
+        calendarFor: "Calendar for",
+        today: "Today",
+        required: "This field is required.",
+        invalidDate: "Enter a valid date in DD.MM.YYYY format.",
+        invalidDateTime: "Enter a valid date and time in DD.MM.YYYY HH:mm format.",
+        invalidNumber: "Enter a valid number."
+      },
+      validation: {
+        required: "This field is required.",
+        email: "Enter a valid email address.",
+        minLength: "Enter at least {count} characters.",
+        maxLength: "Enter no more than {count} characters.",
+        minimum: "The value must be at least {value}.",
+        maximum: "The value must be no greater than {value}.",
+        step: "Enter a value in increments of {step}."
+      }
+    },
+    ar: {
+      copy: {},
+      datePicker: {
+        previousMonth: "الشهر السابق",
+        nextMonth: "الشهر التالي",
+        openCalendar: "فتح التقويم",
+        calendarFor: "تقويم",
+        today: "اليوم",
+        required: "هذا الحقل مطلوب.",
+        invalidDate: "أدخل تاريخاً صالحاً بصيغة يوم/شهر/سنة.",
+        invalidDateTime: "أدخل تاريخاً ووقتاً صالحين.",
+        invalidNumber: "أدخل رقماً صالحاً."
+      },
+      validation: {
+        required: "هذا الحقل مطلوب.",
+        email: "أدخل عنوان بريد إلكتروني صالحاً.",
+        minLength: "أدخل {count} أحرف على الأقل.",
+        maxLength: "أدخل {count} أحرف كحد أقصى.",
+        minimum: "يجب ألا تقل القيمة عن {value}.",
+        maximum: "يجب ألا تزيد القيمة عن {value}.",
+        step: "أدخل قيمة بزيادات قدرها {step}."
+      }
+    }
   };
 
   const locale = "tr";
-  const localeTag = "tr-TR";
+  const dateSettingsByLocale = {
+    tr: {
+      baseTag: "tr-TR", numberingSystem: "latn", dateOrder: ["day", "month", "year"],
+      dateSeparator: ".", datePlaceholder: "GG.AA.YYYY", dateTimePlaceholder: "GG.AA.YYYY SS:dd",
+      firstDay: 1, decimalSeparator: ",", groupSeparator: "."
+    },
+    en: {
+      baseTag: "en-GB", numberingSystem: "latn", dateOrder: ["day", "month", "year"],
+      dateSeparator: ".", datePlaceholder: "DD.MM.YYYY", dateTimePlaceholder: "DD.MM.YYYY HH:mm",
+      firstDay: 1, decimalSeparator: ".", groupSeparator: ","
+    },
+    ar: {
+      baseTag: "ar-EG", numberingSystem: "arab", dateOrder: ["day", "month", "year"],
+      dateSeparator: "/", datePlaceholder: "يوم/شهر/سنة", dateTimePlaceholder: "يوم/شهر/سنة، ساعة:دقيقة",
+      firstDay: 6, decimalSeparator: "٫", groupSeparator: "٬"
+    }
+  };
+  const dateSettings = Object.freeze(dateSettingsByLocale[locale] || dateSettingsByLocale.tr);
+  const localeTag = dateSettings.baseTag + "-u-ca-gregory-nu-" + dateSettings.numberingSystem;
 
   function t(key) {
     const value = key.split(".").reduce((current, part) => current?.[part], dictionaries[locale]);
@@ -175,6 +257,7 @@
   window.YurtI18n = Object.freeze({
     locale,
     localeTag,
+    dateSettings,
     supportedLocales: Object.freeze(["tr"]),
     t,
     observe,

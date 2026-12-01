@@ -198,6 +198,29 @@ td strong { color: #252e49; font-size: 10px; font-weight: 680; }
 .split-layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(290px, .8fr); gap: 14px; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .form-grid .span-2 { grid-column: 1 / -1; }
+.date-field { display: grid; min-width: 0; gap: 8px; color: #515a74; font-size: 12px; font-weight: 650; }
+.date-picker-control { position: relative; display: flex; min-width: 0; direction: ltr; unicode-bidi: isolate; }
+.date-picker-input, input[data-number-input] { min-width: 0; direction: ltr; text-align: left; font-variant-numeric: lining-nums tabular-nums; }
+.date-picker-input { border-radius: 9px 0 0 9px; }
+.date-picker-trigger { flex: 0 0 43px; display: grid; place-items: center; border: 1px solid #e3e6ef; border-left: 0; border-radius: 0 9px 9px 0; color: #64708d; background: #f8f9fc; }
+.date-picker-trigger:hover, .date-picker-month-button:hover { color: var(--blue); background: var(--blue-soft); }
+.date-picker-trigger svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.date-picker-popover { position: absolute; top: calc(100% + 7px); left: 0; z-index: 30; width: min(292px, calc(100vw - 42px)); padding: 12px; border: 1px solid #e3e7f0; border-radius: 12px; color: var(--ink); background: white; box-shadow: 0 16px 38px rgba(23, 34, 65, .2); direction: ltr; unicode-bidi: isolate; font-variant-numeric: lining-nums tabular-nums; }
+.date-picker-popover[data-placement="top"] { top: auto; bottom: calc(100% + 7px); }
+.date-picker-header { display: grid; grid-template-columns: 32px 1fr 32px; align-items: center; gap: 6px; margin-bottom: 10px; text-align: center; font-size: 12px; }
+.date-picker-header strong { font-weight: 750; }
+.date-picker-month-button { width: 32px; height: 30px; border: 0; border-radius: 7px; color: #66708b; background: #f5f6fa; font-size: 20px; line-height: 1; }
+.date-picker-weekdays, .date-picker-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center; }
+.date-picker-weekdays { margin-bottom: 4px; }
+.date-picker-weekday { display: grid; min-height: 27px; place-items: center; color: #8991a5; font-size: 9px; font-weight: 700; }
+.date-picker-day-empty, .date-picker-day { min-width: 0; min-height: 31px; }
+.date-picker-day { padding: 0; border: 1px solid transparent; border-radius: 7px; color: #3c4661; background: white; font-size: 11px; }
+.date-picker-day:hover { border-color: #cfd5fa; color: var(--blue); background: #f4f5ff; }
+.date-picker-day.is-selected { color: white; background: var(--blue); }
+.date-picker-day.is-today:not(.is-selected) { border-color: #8c9aff; color: var(--blue); font-weight: 750; }
+.date-picker-footer { display: flex; justify-content: flex-start; margin-top: 9px; padding-top: 8px; border-top: 1px solid #eff0f4; }
+.date-picker-footer button { padding: 3px 5px; border: 0; color: var(--blue); background: transparent; font-size: 10px; font-weight: 700; }
+.date-picker-popover button:focus-visible, .date-picker-input:focus-visible, .date-picker-trigger:focus-visible { outline: 2px solid #7184ff; outline-offset: 2px; }
 .compact-form { padding: 16px; border: 1px solid var(--line); border-radius: 11px; background: #fff; }
 .compact-form h3 { margin: 0 0 14px; font-size: 12px; }
 .form-actions { display: flex; justify-content: flex-end; gap: 7px; margin-top: 13px; }

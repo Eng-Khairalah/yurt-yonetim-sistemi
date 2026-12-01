@@ -21,8 +21,10 @@ try {
         throw '.NET 10 SDK bulunamadı. .NET 10 SDK kurup PowerShell penceresini yeniden açın.'
     }
 
-    $sdkText = (& dotnet --version 2>$null | Select-Object -First 1).Trim()
-    if ($LASTEXITCODE -ne 0 -or -not $sdkText) {
+    $sdkOutput = & $dotnet.Source --version 2>$null
+    $sdkExitCode = $LASTEXITCODE
+    $sdkText = (@($sdkOutput) -join [Environment]::NewLine).Trim()
+    if ($sdkExitCode -ne 0 -or -not $sdkText) {
         throw '.NET SDK sürümü okunamadı.'
     }
 

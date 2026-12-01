@@ -19,10 +19,14 @@ const page = document.querySelector("#page-content");
 const modal = document.querySelector("#modal");
 
 const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
-const number = value => new Intl.NumberFormat(localeTag, { maximumFractionDigits: 1 }).format(Number(value || 0));
-const money = value => new Intl.NumberFormat(localeTag, { style: "currency", currency: "TRY", maximumFractionDigits: 2 }).format(Number(value || 0));
-const date = value => value ? new Intl.DateTimeFormat(localeTag, { dateStyle: "medium" }).format(new Date(value)) : "—";
-const dateTime = value => value ? new Intl.DateTimeFormat(localeTag, { dateStyle: "short", timeStyle: "short" }).format(new Date(value)) : "—";
+const numberFormatter = new Intl.NumberFormat(localeTag, { maximumFractionDigits: 1, numberingSystem: window.YurtI18n.dateSettings.numberingSystem });
+const validationNumberFormatter = new Intl.NumberFormat(localeTag, { maximumFractionDigits: 2, numberingSystem: window.YurtI18n.dateSettings.numberingSystem });
+const moneyFormatter = new Intl.NumberFormat(localeTag, { style: "currency", currency: "TRY", maximumFractionDigits: 2, numberingSystem: window.YurtI18n.dateSettings.numberingSystem });
+const number = value => numberFormatter.format(Number(value || 0));
+const validationNumber = value => validationNumberFormatter.format(Number(value || 0));
+const money = value => moneyFormatter.format(Number(value || 0));
+const date = value => window.YurtDatePicker.date(value);
+const dateTime = value => window.YurtDatePicker.dateTime(value);
 const initials = value => String(value || "Y").trim().split(/\s+/).slice(0, 2).map(part => part[0]?.toLocaleUpperCase("tr-TR") || "").join("");
 const isAdmin = () => state.user?.roles?.includes("Admin");
 const isManager = () => state.user?.roles?.some(role => ["Admin", "Dormitory Manager"].includes(role));
@@ -59,6 +63,7 @@ function toast(message, error = false) {
 
 async function init() {
   document.documentElement.lang = "tr";
+  document.documentElement.dir = "ltr";
   document.title = t("brand.title");
   try {
     const appMode = await api("/api/app-mode", { cache: "no-store" });
@@ -77,7 +82,7 @@ async function init() {
   window.YurtI18n.observe(document.documentElement);
   document.querySelectorAll("[data-i18n]").forEach(element => { element.textContent = t(element.dataset.i18n); });
   document.querySelectorAll("[data-i18n-aria-label]").forEach(element => { element.setAttribute("aria-label", t(element.dataset.i18nAriaLabel)); });
-  document.querySelector("#today-date").textContent = new Intl.DateTimeFormat(localeTag, { dateStyle: "full" }).format(new Date());
+  document.querySelector("#today-date").textContent = date(new Date());
   document.querySelector("#mobile-menu").addEventListener("click", () => document.querySelector("#sidebar").classList.toggle("open"));
   document.querySelector("#refresh-button").addEventListener("click", () => loadView(state.view));
   document.querySelector("#main-nav").addEventListener("click", event => {
@@ -89,6 +94,8 @@ async function init() {
   document.querySelector("#auth-screen").addEventListener("submit", handleSubmit);
   modal.addEventListener("submit", handleSubmit);
   modal.addEventListener("click", event => { if (event.target === modal) modal.close(); });
+  window.YurtDatePicker.attach(modal);
+  modal.addEventListener("input", normalizeNumericInput);
   document.addEventListener("click", event => {
     if (!event.target.closest("[data-account-wrap]")) closeAccountMenus();
   });
@@ -543,12 +550,97 @@ async function handleClick(event) {
   }
 }
 
+function normalizeNumericInput(event) {
+  const input = event.target.closest("[data-number-input]");
+  if (!input || window.YurtI18n.dateSettings.numberingSystem !== "latn") return;
+  const start = input.selectionStart;
+  const end = input.selectionEnd;
+  const normalized = window.YurtDatePicker.normalizeDigits(input.value);
+  if (normalized === input.value) return;
+  input.value = normalized;
+  if (start !== null && end !== null) input.setSelectionRange(start, end);
+}
+
+function collectValidatedFormData(form) {
+  const data = Object.fromEntries(new FormData(form).entries());
+  let firstInvalid = null;
+  const validation = key => t("validation." + key);
+
+  for (const control of form.elements) {
+    if (!control.name || control.disabled || typeof control.setCustomValidity !== "function") continue;
+    control.setCustomValidity("");
+    const raw = String(control.value ?? "");
+    let message = "";
+
+    if (control.matches("[data-date-input]")) {
+      message = window.YurtDatePicker.inputValidationMessage(control);
+      if (!message) {
+        const canonical = window.YurtDatePicker.toApiValue(raw, control.dataset.dateKind);
+        if (canonical && control.dataset.dateKind === "datetime-local" &&
+            !window.YurtDatePicker.localDateTimeToIso(canonical)) {
+          message = t("datePicker.invalidDateTime");
+        } else {
+          data[control.name] = canonical;
+        }
+      }
+    } else if (control.matches("[data-number-input]")) {
+      const parsed = window.YurtDatePicker.numberInput(raw);
+      const minimumAttribute = control.getAttribute("data-min");
+      const maximumAttribute = control.getAttribute("data-max");
+      const stepAttribute = control.getAttribute("data-step") || "1";
+      if (parsed.error) {
+        message = parsed.error;
+      } else if (parsed.empty) {
+        if (control.required) message = validation("required");
+        else data[control.name] = "";
+      } else {
+        const minimum = minimumAttribute === null ? null : Number(minimumAttribute);
+        const maximum = maximumAttribute === null ? null : Number(maximumAttribute);
+        const step = stepAttribute === "any" ? null : Number(stepAttribute);
+        if (minimum !== null && parsed.number < minimum - 1e-9) {
+          message = validation("minimum").replace("{value}", validationNumber(minimum));
+        } else if (maximum !== null && parsed.number > maximum + 1e-9) {
+          message = validation("maximum").replace("{value}", validationNumber(maximum));
+        } else if (step && Number.isFinite(step)) {
+          const base = minimum ?? 0;
+          const increments = (parsed.number - base) / step;
+          if (Math.abs(increments - Math.round(increments)) > 1e-7) {
+            message = validation("step").replace("{step}", validationNumber(step));
+          }
+        }
+        if (!message) data[control.name] = parsed.canonical;
+      }
+    } else if (control.required && !raw.trim()) {
+      message = validation("required");
+    } else if (control.type === "email" && raw && control.validity.typeMismatch) {
+      message = validation("email");
+    } else if (control.minLength > 0 && raw.length < control.minLength) {
+      message = validation("minLength").replace("{count}", number(control.minLength));
+    } else if (control.maxLength > 0 && raw.length > control.maxLength) {
+      message = validation("maxLength").replace("{count}", number(control.maxLength));
+    }
+
+    if (message) {
+      control.setCustomValidity(message);
+      firstInvalid ||= control;
+    }
+  }
+
+  if (firstInvalid) {
+    firstInvalid.focus();
+    form.reportValidity();
+    return null;
+  }
+  return data;
+}
+
 async function handleSubmit(event) {
   const form = event.target.closest("form[data-action]");
   if (!form) return;
   event.preventDefault();
   const action = form.dataset.action;
-  const data = Object.fromEntries(new FormData(form).entries());
+  const data = collectValidatedFormData(form);
+  if (!data) return;
   const submit = form.querySelector("[type=submit]");
   if (submit) { submit.disabled = true; submit.dataset.label = submit.textContent; submit.textContent = "Kaydediliyor…"; }
   try {
@@ -602,8 +694,19 @@ async function performAction(action, data, form) {
       await api(`/api/finance/payments/${payload.paymentID}/allocations`, { method: "POST", body: JSON.stringify(payload) });
       return;
     }
-    case "leave-create": await api("/api/leave-requests/", { method: "POST", body: JSON.stringify({ ...data, studentID: Number(data.studentID), startDate: new Date(data.startDate).toISOString(), endDate: new Date(data.endDate).toISOString(), reason: optional(data.reason) }) }); return;
-    case "movement-create": await api("/api/entry-exit/", { method: "POST", body: JSON.stringify({ ...data, studentID: Number(data.studentID), eventDateTime: data.eventDateTime ? new Date(data.eventDateTime).toISOString() : null, notes: optional(data.notes) }) }); return;
+    case "leave-create": {
+      const startDate = window.YurtDatePicker.localDateTimeToIso(data.startDate);
+      const endDate = window.YurtDatePicker.localDateTimeToIso(data.endDate);
+      if (!startDate || !endDate) throw new Error(t("datePicker.invalidDateTime"));
+      await api("/api/leave-requests/", { method: "POST", body: JSON.stringify({ ...data, studentID: Number(data.studentID), startDate, endDate, reason: optional(data.reason) }) });
+      return;
+    }
+    case "movement-create": {
+      const eventDateTime = data.eventDateTime ? window.YurtDatePicker.localDateTimeToIso(data.eventDateTime) : null;
+      if (data.eventDateTime && !eventDateTime) throw new Error(t("datePicker.invalidDateTime"));
+      await api("/api/entry-exit/", { method: "POST", body: JSON.stringify({ ...data, studentID: Number(data.studentID), eventDateTime, notes: optional(data.notes) }) });
+      return;
+    }
     case "staff-create": await api("/api/staff/", { method: "POST", body: JSON.stringify({ ...data, email: optional(data.email), phoneNumber: optional(data.phoneNumber) }) }); return;
     case "user-create": {
       const roles = [...form.querySelectorAll("input[name=roles]:checked")].map(input => input.value);
@@ -661,7 +764,23 @@ async function openForm(type, id = null, selectedRoles = []) {
 function renderForm(type, refs, id, selectedRoles) {
   const record = refs.student || {};
   const options = (items, value, label, placeholder = "Seçin") => `<option value="">${esc(placeholder)}</option>${items.map(item => `<option value="${esc(item[value])}">${esc(typeof label === "function" ? label(item) : item[label])}</option>`).join("")}`;
-  const field = (label, name, value = "", typeName = "text", required = false, attrs = "") => `<label>${esc(label)}<input name="${esc(name)}" type="${typeName}" value="${esc(value)}" ${required ? "required" : ""} ${attrs}></label>`;
+  const field = (label, name, value = "", typeName = "text", required = false, attrs = "") => {
+    if (typeName === "date" || typeName === "datetime-local") {
+      return window.YurtDatePicker.createField(label, name, value, typeName, required, attrs);
+    }
+    if (typeName === "number") {
+      const minimum = attrs.match(/\bmin=([^\s]+)/)?.[1];
+      const maximum = attrs.match(/\bmax=([^\s]+)/)?.[1];
+      const step = attrs.match(/\bstep=([^\s]+)/)?.[1] || "1";
+      const remainingAttributes = attrs.replace(/\b(?:min|max|step)=[^\s]+/g, "").trim();
+      return "<label>" + esc(label) + '<input name="' + esc(name) + '" type="text" inputmode="decimal" dir="ltr" lang="tr" data-number-input value="' + esc(value) + '"' +
+        (required ? " required" : "") + (minimum ? ' data-min="' + esc(minimum) + '"' : "") +
+        (maximum ? ' data-max="' + esc(maximum) + '"' : "") + ' data-step="' + esc(step) + '" ' +
+        remainingAttributes + "></label>";
+    }
+    return "<label>" + esc(label) + '<input name="' + esc(name) + '" type="' + esc(typeName) + '" value="' + esc(value) + '"' +
+      (required ? " required" : "") + " " + attrs + "></label>";
+  };
   const select = (label, name, items, valueKey, labelKey, required = true, placeholder = "Seçin") => `<label>${esc(label)}<select name="${esc(name)}" ${required ? "required" : ""}>${options(items, valueKey, labelKey, placeholder)}</select></label>`;
   let title = "Yeni kayıt", subtitle = "Bilgileri girip kaydedin.", action = "", body = "";
 
@@ -670,7 +789,7 @@ function renderForm(type, refs, id, selectedRoles) {
       title = id ? "Öğrenci bilgilerini düzenle" : "Yeni öğrenci kaydı";
       subtitle = "Öğrenci bilgilerini yurt kayıtlarına ekleyin.";
       action = id ? "student-update" : "student-create";
-      body = `<div class="form-grid">${field("Öğrenci numarası", "studentNumber", record.studentNumber || "", "text", true, "maxlength=30")}${field("Ad", "firstName", record.firstName || "", "text", true, "maxlength=100")}${field("Soyad", "lastName", record.lastName || "", "text", true, "maxlength=100")}${field("E-posta", "email", record.email || "", "email", false, "maxlength=254")}${field("Telefon", "phoneNumber", record.phoneNumber || "", "tel", false, "maxlength=30")}${field("Doğum tarihi", "dateOfBirth", record.dateOfBirth || "", "date")}${field("Uyruk", "nationality", record.nationality || "")}${field("Kayıt tarihi", "admissionDate", record.admissionDate || new Date().toISOString().slice(0, 10), "date", true)}${id ? `<label>Durum<select name="studentStatus"><option value="Active" ${record.studentStatus === "Active" ? "selected" : ""}>Aktif</option><option value="Inactive" ${record.studentStatus === "Inactive" ? "selected" : ""}>Pasif</option><option value="Suspended" ${record.studentStatus === "Suspended" ? "selected" : ""}>Askıda</option></select></label>` : ""}</div>${id ? `<input type="hidden" name="studentID" value="${id}">` : ""}`;
+      body = `<div class="form-grid">${field("Öğrenci numarası", "studentNumber", record.studentNumber || "", "text", true, "maxlength=30")}${field("Ad", "firstName", record.firstName || "", "text", true, "maxlength=100")}${field("Soyad", "lastName", record.lastName || "", "text", true, "maxlength=100")}${field("E-posta", "email", record.email || "", "email", false, "maxlength=254")}${field("Telefon", "phoneNumber", record.phoneNumber || "", "tel", false, "maxlength=30")}${field("Doğum tarihi", "dateOfBirth", record.dateOfBirth || "", "date")}${field("Uyruk", "nationality", record.nationality || "")}${field("Kayıt tarihi", "admissionDate", record.admissionDate || window.YurtDatePicker.todayDate(), "date", true)}${id ? `<label>Durum<select name="studentStatus"><option value="Active" ${record.studentStatus === "Active" ? "selected" : ""}>Aktif</option><option value="Inactive" ${record.studentStatus === "Inactive" ? "selected" : ""}>Pasif</option><option value="Suspended" ${record.studentStatus === "Suspended" ? "selected" : ""}>Askıda</option></select></label>` : ""}</div>${id ? `<input type="hidden" name="studentID" value="${id}">` : ""}`;
       break;
     case "building":
       title = "Bina ekle"; action = "building-create";
@@ -688,16 +807,16 @@ function renderForm(type, refs, id, selectedRoles) {
       title = "Yatak ataması"; action = "assignment-create";
       const activeStudents = refs.students.filter(x => x.studentStatus === "Active");
       const freeBeds = refs.beds.filter(x => x.isActive && x.roomIsActive && x.buildingIsActive && !x.student);
-      body = `<div class="form-grid">${select("Öğrenci", "studentID", activeStudents, "studentID", x => `${x.studentNumber} · ${personName(x)}`)}${select("Boş yatak", "bedID", freeBeds, "bedID", x => `${x.buildingName} / ${x.roomNumber} / ${x.bedNumber}`)}${field("Atama başlangıcı", "startDate", new Date().toISOString().slice(0, 10), "date", true)}<label class="span-2">Not<textarea name="assignmentNotes" maxlength="500" placeholder="İsteğe bağlı"></textarea></label></div><div class="inline-note" style="margin-top:12px">Aktif atama varsa aynı işlem eski yatağı seçilen tarihte kapatır ve yeni yatağı açar. Tarih aralığı [başlangıç, bitiş) olarak değerlendirilir.</div>`;
+      body = `<div class="form-grid">${select("Öğrenci", "studentID", activeStudents, "studentID", x => `${x.studentNumber} · ${personName(x)}`)}${select("Boş yatak", "bedID", freeBeds, "bedID", x => `${x.buildingName} / ${x.roomNumber} / ${x.bedNumber}`)}${field("Atama başlangıcı", "startDate", window.YurtDatePicker.todayDate(), "date", true)}<label class="span-2">Not<textarea name="assignmentNotes" maxlength="500" placeholder="İsteğe bağlı"></textarea></label></div><div class="inline-note" style="margin-top:12px">Aktif atama varsa aynı işlem eski yatağı seçilen tarihte kapatır ve yeni yatağı açar. Tarih aralığı [başlangıç, bitiş) olarak değerlendirilir.</div>`;
       break;
     }
     case "departure":
       title = "Öğrenci ayrılışı"; action = "departure-create";
-      body = `<div class="form-grid">${select("Öğrenci", "studentID", refs.students.filter(x => x.studentStatus !== "Departed"), "studentID", x => `${x.studentNumber} · ${personName(x)}`)}${field("Ayrılış tarihi", "departureDate", new Date().toISOString().slice(0, 10), "date", true)}<label class="span-2">Ayrılış nedeni<input name="reason" maxlength="250"></label><label class="span-2">Not<textarea name="notes" maxlength="500"></textarea></label></div><div class="inline-note" style="margin-top:12px">İşlem öğrenciyi Ayrıldı durumuna geçirir ve mevcut yatak atamasını aynı tarihte kapatır.</div>`;
+      body = `<div class="form-grid">${select("Öğrenci", "studentID", refs.students.filter(x => x.studentStatus !== "Departed"), "studentID", x => `${x.studentNumber} · ${personName(x)}`)}${field("Ayrılış tarihi", "departureDate", window.YurtDatePicker.todayDate(), "date", true)}<label class="span-2">Ayrılış nedeni<input name="reason" maxlength="250"></label><label class="span-2">Not<textarea name="notes" maxlength="500"></textarea></label></div><div class="inline-note" style="margin-top:12px">İşlem öğrenciyi Ayrıldı durumuna geçirir ve mevcut yatak atamasını aynı tarihte kapatır.</div>`;
       break;
     case "fee":
       title = "Ücret kaydı ekle"; action = "fee-create";
-      body = `<div class="form-grid">${select("Öğrenci", "studentID", refs.students.filter(x => x.studentStatus !== "Departed"), "studentID", x => `${x.studentNumber} · ${personName(x)}`)}${field("Ücret türü", "chargeType", "Aylık yurt ücreti", "text", true, "maxlength=40")}${field("Tutar (₺)", "amount", "", "number", true, "min=0.01 step=0.01")}${field("Düzenleme tarihi", "issuedAt", new Date().toISOString().slice(0, 10), "date", true)}${field("Son ödeme tarihi", "dueDate", "", "date")}<label class="span-2">Açıklama<input name="description" maxlength="250"></label></div>`;
+      body = `<div class="form-grid">${select("Öğrenci", "studentID", refs.students.filter(x => x.studentStatus !== "Departed"), "studentID", x => `${x.studentNumber} · ${personName(x)}`)}${field("Ücret türü", "chargeType", "Aylık yurt ücreti", "text", true, "maxlength=40")}${field("Tutar (₺)", "amount", "", "number", true, "min=0.01 step=0.01")}${field("Düzenleme tarihi", "issuedAt", window.YurtDatePicker.todayDate(), "date", true)}${field("Son ödeme tarihi", "dueDate", "", "date")}<label class="span-2">Açıklama<input name="description" maxlength="250"></label></div>`;
       break;
     case "payment":
       title = "Ödeme kaydet"; action = "payment-create";
@@ -716,7 +835,7 @@ function renderForm(type, refs, id, selectedRoles) {
       break;
     case "movement":
       title = "Giriş / çıkış kaydı"; action = "movement-create";
-      body = `<div class="form-grid">${select("Öğrenci", "studentID", refs.students.filter(x => x.studentStatus !== "Departed"), "studentID", x => `${x.studentNumber} · ${personName(x)}`)}<label>Hareket türü<select name="eventType"><option value="Entry">Giriş</option><option value="Exit">Çıkış</option></select></label>${field("Tarih ve saat", "eventDateTime", new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16), "datetime-local")}</div><label style="margin-top:12px">Not<textarea name="notes" maxlength="250"></textarea></label><div class="inline-note" style="margin-top:12px">İlk hareket giriş olmalıdır. Sonraki kayıtlar giriş ve çıkış şeklinde sırayla eklenir.</div>`;
+      body = `<div class="form-grid">${select("Öğrenci", "studentID", refs.students.filter(x => x.studentStatus !== "Departed"), "studentID", x => `${x.studentNumber} · ${personName(x)}`)}<label>Hareket türü<select name="eventType"><option value="Entry">Giriş</option><option value="Exit">Çıkış</option></select></label>${field("Tarih ve saat", "eventDateTime", window.YurtDatePicker.localDateTimeNow(), "datetime-local")}</div><label style="margin-top:12px">Not<textarea name="notes" maxlength="250"></textarea></label><div class="inline-note" style="margin-top:12px">İlk hareket giriş olmalıdır. Sonraki kayıtlar giriş ve çıkış şeklinde sırayla eklenir.</div>`;
       break;
     case "staff":
       title = "Personel ekle"; action = "staff-create";
@@ -741,13 +860,14 @@ function renderForm(type, refs, id, selectedRoles) {
   }
 
   modal.innerHTML = `<header class="modal-header"><div><h2>${esc(title)}</h2><p>${esc(subtitle)}</p></div><button class="modal-close" type="button" data-close aria-label="Kapat">×</button></header>
-    <form class="modal-form" data-action="${action}" autocomplete="off">${body}<div class="form-actions"><button class="button button-secondary" type="button" data-close>Vazgeç</button><button class="button button-primary" type="submit">${action === "account-password" ? t("account.savePassword") : "Kaydet"}</button></div></form>`;
+    <form class="modal-form" data-action="${action}" autocomplete="off" novalidate>${body}<div class="form-actions"><button class="button button-secondary" type="button" data-close>Vazgeç</button><button class="button button-primary" type="submit">${action === "account-password" ? t("account.savePassword") : "Kaydet"}</button></div></form>`;
   if (type === "user" || type === "user-roles") {
     const css = document.createElement("style");
     css.textContent = ".role-options{display:flex;flex-wrap:wrap;gap:8px;margin-top:15px}.role-option{display:flex;align-items:center;gap:7px;padding:8px 10px;border:1px solid #e6e9f1;border-radius:9px;background:#fafbfe;font-size:10px}.role-option input{width:auto;margin:0;accent-color:#526cf0}";
     modal.append(css);
   }
   modal.querySelectorAll("[data-close]").forEach(button => button.addEventListener("click", () => modal.close()));
+  window.YurtDatePicker.attach(modal);
   modal.showModal();
 }
 

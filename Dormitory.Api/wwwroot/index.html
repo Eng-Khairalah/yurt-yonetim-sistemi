@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="tr">
+<html lang="tr" dir="ltr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,6 +8,7 @@
   <title>Yurt Yönetim Sistemi</title>
   <link rel="stylesheet" href="/styles.css">
   <script src="/i18n.js" defer></script>
+  <script src="/date-picker.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -34,7 +35,7 @@
         <h2 id="auth-title">Tekrar hoş geldiniz</h2>
         <p id="auth-subtitle" class="muted">Devam etmek için hesabınıza giriş yapın.</p>
         <div id="connection-message" class="connection-message" hidden></div>
-        <form id="login-form" class="stack-form" data-action="login">
+        <form id="login-form" class="stack-form" data-action="login" novalidate>
           <label>Kullanıcı adı<input name="userName" autocomplete="username" required placeholder="Kullanıcı adınız"></label>
           <label>Parola<input name="password" type="password" autocomplete="current-password" required placeholder="Parolanız"></label>
           <button class="button button-primary button-wide" type="submit">Giriş yap <span aria-hidden="true">→</span></button>
@@ -42,7 +43,7 @@
         <div id="bootstrap-wrap" hidden>
           <div class="divider"><span>İLK KURULUM</span></div>
           <p class="muted small">Henüz yönetici hesabı yok. Kurulum anahtarı sunucu ortam değişkeninde olmalıdır.</p>
-          <form id="bootstrap-form" class="stack-form" data-action="bootstrap">
+          <form id="bootstrap-form" class="stack-form" data-action="bootstrap" novalidate>
             <label>Kurulum anahtarı<input name="bootstrapSecret" type="password" autocomplete="off" required placeholder="Sunucu kurulum anahtarı"></label>
             <label>Yönetici kullanıcı adı<input name="userName" autocomplete="username" minlength="3" maxlength="100" required placeholder="en az 3 karakter"></label>
             <label>Parola<input name="password" type="password" autocomplete="new-password" minlength="12" required placeholder="en az 12 karakter"></label>
