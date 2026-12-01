@@ -23,7 +23,7 @@ The frontend has no Node.js build step. The SQL scripts remain the source of tru
 
 ## Getting started
 
-Follow [Application setup](Documentation/Application-Setup.md) for the SQL Server setup order, local configuration, and first administrator account.
+Follow [Application setup](Documentation/Application-Setup.md) for the SQL Server setup order and first administrator procedure. After an administrator already exists, run **.\Start-Application.ps1** (or **.\Start-Application.cmd**) to validate the local SQL connection and start the API. Add **-OpenBrowser** to open the default browser.
 
 Database scripts:
 
@@ -35,4 +35,8 @@ Do not rerun scripts 01–05 against a database where they have already succeede
 
 ## Project status
 
-The implementation and verification record is in [Implementation plan and progress](Documentation/Implementation-Plan.md). The API builds with no warnings, connects to the configured SQL Server Express database, and serves the Turkish interface and OpenAPI document. The read-only schema check and all nine rollback-only SQL workflow checks passed. The first administrator has not been created; follow the protected one-time setup in the application setup guide.
+The implementation and verification record is in [Implementation plan and progress](Documentation/Implementation-Plan.md). The API builds with no warnings and has been exercised against a separate local test database. The read-only schema check and all nine rollback-only SQL workflow checks passed. The application does not create or migrate a schema at startup; the protected first-administrator flow is only for an intentionally empty database.
+
+## Testing
+
+Build the API with **dotnet build .\Dormitory.Api\Dormitory.Api.csproj**. Run **Database/08_WorkflowSmokeTests.sql** only against a disposable test database. Use a separate database populated with fictional data for API write tests; never point write tests at operational records.

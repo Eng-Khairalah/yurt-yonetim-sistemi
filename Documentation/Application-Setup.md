@@ -17,7 +17,7 @@ In SSMS, connect to the intended development SQL Server instance and run:
 5. `Database/05_SeedReferenceData.sql`
 6. Optional: run the read-only `Database/06_VerifySchema.sql` verifier if it is present in your workspace. The verifier in the original local workspace was pre-existing and is not included in this implementation branch.
 7. `Database/07_CreateWorkflowProcedures.sql` — adds assignment, departure, payment allocation, payment/charge cancellation, entry/exit, and audit workflows.
-8. `Database/08_WorkflowSmokeTests.sql` — runs rollback-only workflow checks after setup. Identity values may advance even though test rows roll back.
+8. **Database/08_WorkflowSmokeTests.sql** runs rollback-only workflow checks after setup. Run it only against a disposable test database: identity values may advance even though test rows roll back.
 
 Scripts 01–05 are for a fresh database and are not safe to rerun after a successful setup. They do not migrate an existing schema. The workflow script uses `CREATE OR ALTER` for its procedures and triggers and can be rerun after the tables, constraints, indexes, and reference roles exist. No setup script deletes a database or table.
 
@@ -25,7 +25,15 @@ The application does not run schema scripts or migrations automatically. Run the
 
 ## Local application
 
-From the repository root, run the following in a PowerShell window you control. It reads your one-time bootstrap secret without echoing it, keeps it only in that PowerShell process environment while the API runs, and removes it when you stop the API. Choose the secret yourself using your password manager; do not paste it into chat, source files, or command text. This uses Windows authentication for the local SQL Server Express instance:
+### Normal startup with an existing administrator
+
+From the repository root, run **.\Start-Application.ps1**. It checks for the .NET 10 SDK, the local SQL Server Express service, a free port, and a Windows-authenticated connection to YurtYonetimDB before starting the API. The default URL is http://localhost:5172. Use **.\Start-Application.ps1 -Port 5175** to select another port, or add **-OpenBrowser** to open the default browser. **Start-Application.cmd** is a double-click launcher.
+
+The regular startup script does not set Bootstrap__Secret and does not create, migrate, or seed the database. It preserves the existing administrator account. Stop the foreground API with Ctrl+C.
+
+### First administrator setup on a fresh database
+
+Use this procedure only after confirming that the selected database is intentionally empty and has no administrator or user accounts. It reads the one-time bootstrap secret without echoing it, keeps it only in that PowerShell process environment while the API runs, and removes it when you stop the API. Choose the secret yourself using your password manager; do not paste it into chat, source files, or command text. This uses Windows authentication for the local SQL Server Express instance:
 
 ```powershell
 $secretPointer = [IntPtr]::Zero
@@ -49,7 +57,7 @@ try {
 
 Open `http://localhost:5172`. On an empty database, enter the same one-time secret in the masked setup field, use the administrator username you chose, and enter an administrator password of at least 12 characters. The bootstrap endpoint creates the user and Admin role in one serializable transaction and signs in that account. It closes after the first user is created. Never print or save either secret. Immediately stop the API with Ctrl+C; the `finally` block clears the bootstrap secret.
 
-For authenticated work, restart the API in a new PowerShell window with only the database connection configured:
+For regular authenticated use, prefer Start-Application.ps1. If you need to run the API manually in a temporary PowerShell window, the following command uses the same Windows-authenticated connection:
 
 ```powershell
 $env:ConnectionStrings__DormitoryDb = 'Server=np:\\.\pipe\MSSQL$SQLEXPRESS\sql\query;Database=YurtYonetimDB;Trusted_Connection=True;Encrypt=True;TrustServerCertificate=True;'
@@ -58,7 +66,7 @@ dotnet run --project .\Dormitory.Api\Dormitory.Api.csproj
 
 The data-protection key ring persists under `Dormitory.Api/.keys`, so the setup sign-in cookie remains valid across this local restart. Keep the second API window running at `http://localhost:5172` for verification.
 
-Required local variables are `ConnectionStrings__DormitoryDb` and `Bootstrap__Secret`. Optional `DataProtection__KeysDirectory` selects another stable key-ring directory; by default keys live under `Dormitory.Api/.keys` and Windows DPAPI protects them. The named pipe example targets the default local SQL Server Express instance and does not depend on SQL Server Browser. Change the pipe name if the instance uses a different name.
+Regular startup uses ConnectionStrings__DormitoryDb; Bootstrap__Secret is needed only for the first administrator on a fresh empty database. Optional DataProtection__KeysDirectory selects another stable key-ring directory; by default keys live under Dormitory.Api/.keys and Windows DPAPI protects them. The default named pipe targets the local SQL Server Express instance and does not depend on SQL Server Browser. If the instance name differs, update the connection string in Start-Application.ps1.
 
 The local OpenAPI document is at `http://localhost:5172/openapi/v1.json`. `/health` reports that the web process is running. `/api/health` reports database readiness and returns 503 if the database is not configured or reachable.
 
@@ -71,6 +79,14 @@ The local OpenAPI document is at `http://localhost:5172/openapi/v1.json`. `/heal
 | Accounting Staff | Student and room read access, fees, payments, payment allocations, and reports |
 
 The API enforces permissions on the server. Role changes are checked against the database on requests so removed privileges are not kept in a stale cookie. Login and first-admin setup are rate limited. Authentication uses secure, HTTP-only, same-site cookies; password hashes are created with ASP.NET Core's password hasher.
+
+## Testing
+
+Build the API with dotnet build .\Dormitory.Api\Dormitory.Api.csproj. Run Database/08_WorkflowSmokeTests.sql only on an isolated test database. For API integration testing, point the process connection string at a separate database populated with fictional data; never use the operational database for write tests.
+
+## Security notes
+
+Authorization policies are enforced by the API, active roles are refreshed against the database on authenticated requests, and login/bootstrap are rate limited. Authentication uses HTTP-only, SameSite cookies and ASP.NET Core password hashing. Audit data for users deliberately excludes password hashes. Dynamic text inserted into HTML is escaped in the frontend. For production, use HTTPS with a trusted SQL Server certificate and a protected, persistent data-protection key directory.
 
 ## Data protection and production
 
