@@ -3,6 +3,7 @@
 ## Requirements
 - Microsoft SQL Server
 - SQL Server Management Studio (SSMS)
+- The schema verification script uses ordered `STRING_AGG`, which requires SQL Server 2017 (14.x) or later and database compatibility level 110 or later.
 
 ## Execution order
 Open each script in SSMS and execute them in this order:
@@ -12,8 +13,9 @@ Open each script in SSMS and execute them in this order:
 3. `03_CreateForeignKeysAndChecks.sql`
 4. `04_CreateIndexes.sql`
 5. `05_SeedReferenceData.sql`
+6. `06_VerifySchema.sql` (read-only verification; no schema or data changes)
 
-The scripts are intended for a **fresh database**. Do not execute table, constraint or index scripts a second time after they have succeeded, because those objects already exist.
+Scripts 01–05 create and seed the schema and are intended for a **fresh database**. They are not safely rerunnable after successful execution: tables, constraints, and indexes already exist, and seed inserts are only guarded against duplicate reference values. Do not rerun scripts 01–05 after they succeed. Script 06 is a separate, read-only verification script and may be run after setup to inspect the resulting schema and reference roles.
 
 ## Database design notes
 - Database name: `YurtYonetimDB`.
@@ -30,12 +32,4 @@ The scripts are intended for a **fresh database**. Do not execute table, constra
 The table-level constraints and indexes do not, by themselves, implement every business workflow. Multi-row overlap prevention, payment allocation limits, entry/exit sequencing, room changes and student departure must be implemented in validated stored procedures and transactions in a later phase. Avoid direct application writes that bypass those workflows.
 
 ## Verification
-After running the scripts, check that the database and 18 tables exist in Object Explorer. Then run:
-
-```sql
-USE YurtYonetimDB;
-SELECT s.name AS SchemaName, t.name AS TableName
-FROM sys.tables AS t
-JOIN sys.schemas AS s ON s.schema_id = t.schema_id
-ORDER BY t.name;
-```
+After scripts 01–05 complete, run `06_VerifySchema.sql` in SSMS. It reports tables and columns, primary and foreign keys, CHECK and UNIQUE constraints, indexes, and seeded application and staff job roles. It only reads catalog metadata and reference rows.
