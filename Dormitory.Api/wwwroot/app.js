@@ -1,10 +1,11 @@
 const state = {
   user: null, status: null, view: "dashboard", staffTab: "staff", search: "", studentStatus: "",
   studentPage: 1, studentPageSize: 25, studentSort: "name", studentDirection: "asc",
-  buildingId: null, roomId: null, studentId: null, buildingSearch: "", roomSearch: "", roomStatus: "all", roomFloor: "all", roomLayout: "grid", dormitoryCache: null
+  buildingId: null, roomId: null, bedId: null, studentId: null, buildingSearch: "", roomSearch: "", roomBuildingId: "all", roomStatus: "all", roomFloor: "all", roomLayout: "grid",
+  roomDirectorySearch: "", roomDirectoryFloor: "all", roomDirectoryStatus: "all", bedSearch: "", bedBuildingId: "all", bedStatus: "all", dormitoryCache: null
 };
 const titles = {
-  dashboard: "Genel Bakış", students: "Öğrenciler", rooms: "Binalar ve Odalar", buildings: "Binalar ve Odalar",
+  dashboard: "Genel Bakış", students: "Öğrenciler", rooms: "Odalar", buildings: "Binalar", beds: "Yataklar",
   "building-detail": "Bina Detayı", "room-detail": "Oda Detayı", "student-detail": "Öğrenci Profili", assignments: "Yatak Atamaları",
   departures: "Ayrılış İşlemleri", finance: "Ücret ve Ödemeler", operations: "İzin ve Hareketler", profile: "Profilim",
   reports: "Raporlar", staff: "Personel", users: "Kullanıcılar", audit: "İşlem Geçmişi"
@@ -19,6 +20,11 @@ const displayValue = (group, value) => {
 const roleNames = Object.fromEntries(["Admin", "Dormitory Manager", "Accounting Staff"].map(role => [role, displayValue("roles", role)]));
 const page = document.querySelector("#page-content");
 const modal = document.querySelector("#modal");
+const breadcrumbList = document.querySelector("#breadcrumb-list");
+const breadcrumbSeparator = document.querySelector("#breadcrumb-separator");
+const currentPageTitle = document.querySelector("#current-page-title");
+let activeViewController = null;
+let activeViewRequestId = 0;
 const iconPaths = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   students: '<path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm11 10v-2a4 4 0 0 0-3-3.87M17 3.13a4 4 0 0 1 0 7.75"/>',
@@ -54,11 +60,17 @@ const isManager = () => state.user?.roles?.some(role => ["Admin", "Dormitory Man
 const isFinance = () => state.user?.roles?.some(role => ["Admin", "Accounting Staff"].includes(role));
 
 async function api(url, options = {}) {
+  const isRead = String(options.method || "GET").toUpperCase() === "GET";
+  const viewRequestId = isRead && activeViewController ? activeViewRequestId : null;
+  const signal = options.signal || (viewRequestId !== null ? activeViewController.signal : undefined);
+  if (signal?.aborted) throw createAbortError();
   const response = await fetch(url, {
     credentials: "same-origin",
     ...options,
+    ...(signal ? { signal } : {}),
     headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...(options.headers || {}) }
   });
+  if (viewRequestId !== null && viewRequestId !== activeViewRequestId) throw createAbortError();
   const isLoginAttempt = url === "/api/auth/login" &&
     String(options.method || "GET").toUpperCase() === "POST";
   if (response.status === 401 && !isLoginAttempt) {
@@ -68,11 +80,18 @@ async function api(url, options = {}) {
   if (response.status === 204) return null;
   const contentType = response.headers.get("content-type") || "";
   const result = contentType.includes("json") ? await response.json() : await response.text();
+  if (viewRequestId !== null && viewRequestId !== activeViewRequestId) throw createAbortError();
   if (!response.ok) {
     const validation = result?.errors ? Object.values(result.errors).flat().join(" ") : "";
     throw new Error(validation || result?.detail || result?.title || `İstek tamamlanamadı (${response.status}).`);
   }
   return result;
+}
+
+function createAbortError() {
+  const error = new Error("Sayfa isteği güncelliğini yitirdi.");
+  error.name = "AbortError";
+  return error;
 }
 
 function toast(message, error = false) {
@@ -148,41 +167,68 @@ function closeAccountMenus() {
   });
 }
 
-const allowedViews = new Set(["dashboard", "buildings", "building-detail", "room-detail", "students", "student-detail", "assignments", "departures", "finance", "operations", "reports", "staff", "users", "audit", "profile"]);
+const allowedViews = new Set(["dashboard", "buildings", "rooms", "beds", "building-detail", "room-detail", "students", "student-detail", "assignments", "departures", "finance", "operations", "reports", "staff", "users", "audit", "profile"]);
 function routeUrl() {
   const params = new URLSearchParams();
   if (state.view !== "dashboard") params.set("view", state.view);
   if (["building-detail", "room-detail"].includes(state.view) && state.buildingId) params.set("building", String(state.buildingId));
   if (state.view === "room-detail" && state.roomId) params.set("room", String(state.roomId));
+  if (state.view === "room-detail" && state.bedId) params.set("bed", String(state.bedId));
   if (state.view === "student-detail" && state.studentId) params.set("student", String(state.studentId));
   if (state.view === "building-detail" && state.roomFloor !== "all") params.set("floor", state.roomFloor);
+  if (state.view === "rooms") {
+    if (state.roomBuildingId !== "all") params.set("buildingFilter", state.roomBuildingId);
+    if (state.roomDirectoryFloor !== "all") params.set("floor", state.roomDirectoryFloor);
+    if (state.roomDirectoryStatus !== "all") params.set("status", state.roomDirectoryStatus);
+    if (state.roomDirectorySearch) params.set("q", state.roomDirectorySearch);
+  }
+  if (state.view === "beds") {
+    if (state.bedBuildingId !== "all") params.set("buildingFilter", state.bedBuildingId);
+    if (state.bedStatus !== "all") params.set("status", state.bedStatus);
+    if (state.bedSearch) params.set("q", state.bedSearch);
+  }
   const query = params.toString();
   return `${window.location.pathname}${query ? `?${query}` : ""}`;
 }
 
-function syncRoute() {
+function syncRoute({ replace = false } = {}) {
   const next = routeUrl();
-  if (`${window.location.pathname}${window.location.search}` !== next) window.history.pushState({ view: state.view }, "", next);
+  if (`${window.location.pathname}${window.location.search}` !== next) {
+    const method = replace ? "replaceState" : "pushState";
+    window.history[method]({ view: state.view }, "", next);
+  }
 }
 
 function restoreLocation(shouldRender = true) {
   const params = new URLSearchParams(window.location.search);
   const requested = params.get("view") || "dashboard";
-  state.view = requested === "rooms" ? "buildings" : (allowedViews.has(requested) ? requested : "dashboard");
+  state.view = allowedViews.has(requested) ? requested : "dashboard";
   state.buildingId = Number(params.get("building")) || null;
   state.roomId = Number(params.get("room")) || null;
+  state.bedId = Number(params.get("bed")) || null;
   state.studentId = Number(params.get("student")) || null;
-  state.roomFloor = params.get("floor") || "all";
+  if (requested === "building-detail") state.roomFloor = params.get("floor") || "all";
+  if (requested === "rooms") {
+    state.roomDirectoryFloor = params.get("floor") || "all";
+    state.roomDirectoryStatus = params.get("status") || "all";
+    state.roomDirectorySearch = params.get("q") || "";
+    state.roomBuildingId = params.get("buildingFilter") || "all";
+  }
+  if (requested === "beds") {
+    state.bedStatus = params.get("status") || "all";
+    state.bedSearch = params.get("q") || "";
+    state.bedBuildingId = params.get("buildingFilter") || "all";
+  }
   if (shouldRender && state.user) loadView(state.view, { syncHistory: false });
 }
 
 function navigate(view, context = {}) {
-  view = view === "rooms" ? "buildings" : view;
   if (!allowedViews.has(view)) view = "dashboard";
   const previousBuildingId = state.buildingId;
   state.view = view;
   state.buildingId = context.buildingId ?? (["building-detail", "room-detail"].includes(view) ? state.buildingId : null);
   state.roomId = context.roomId ?? (view === "room-detail" ? state.roomId : null);
+  state.bedId = context.bedId ?? (view === "room-detail" ? state.bedId : null);
   state.studentId = context.studentId ?? (view === "student-detail" ? state.studentId : null);
   if (view === "building-detail" && context.floor === undefined && Number(context.buildingId) !== Number(previousBuildingId)) {
     state.roomFloor = "all"; state.roomSearch = ""; state.roomStatus = "all"; state.roomLayout = "grid";
@@ -193,8 +239,17 @@ function navigate(view, context = {}) {
 }
 
 function renderBreadcrumbs(parts) {
-  const host = document.querySelector("#breadcrumbs");
-  host.innerHTML = parts.map((part, index) => `${index ? `<span class="crumb-separator" aria-hidden="true">/</span>` : ""}${part.view ? `<button type="button" data-route-view="${esc(part.view)}"${part.buildingId ? ` data-building-id="${part.buildingId}"` : ""}>${esc(part.label)}</button>` : `<strong aria-current="page">${esc(part.label)}</strong>`}`).join("");
+  const current = parts.at(-1) || { label: titles[state.view] || titles.dashboard };
+  const ancestors = parts.slice(0, -1);
+  if (ancestors.length) {
+    breadcrumbList.innerHTML = ancestors.map((part, index) => `${index ? `<span class="crumb-separator" aria-hidden="true">/</span>` : ""}${part.view ? `<button type="button" data-route-view="${esc(part.view)}"${part.buildingId ? ` data-building-id="${part.buildingId}"` : ""}>${esc(part.label)}</button>` : `<span>${esc(part.label)}</span>`}`).join("");
+    breadcrumbSeparator.hidden = false;
+  } else {
+    breadcrumbList.textContent = "Yurt Yönetimi";
+    breadcrumbSeparator.hidden = true;
+  }
+  currentPageTitle.textContent = current.label;
+  document.title = `${current.label} · ${t("brand.title")}`;
 }
 
 let authSlideTimer = null;
@@ -239,6 +294,9 @@ function handleAuthClick(event) {
 }
 
 function showAuth(extraMessage = "") {
+  activeViewController?.abort();
+  activeViewController = null;
+  activeViewRequestId++;
   startAuthSlideshow();
   document.querySelector("#loading").hidden = true;
   document.querySelector("#app-shell").hidden = true;
@@ -297,7 +355,8 @@ async function logout() {
 }
 
 async function loadView(view, options = {}) {
-  if (view === "rooms") view = "buildings";
+  const requestedView = view;
+  if (!allowedViews.has(view)) view = "dashboard";
   if (view === "finance" && !isFinance()) view = "dashboard";
   if (["assignments", "departures", "operations", "staff"].includes(view) && !isManager()) view = "dashboard";
   if (["users", "audit"].includes(view) && !isAdmin()) view = "dashboard";
@@ -306,18 +365,23 @@ async function loadView(view, options = {}) {
   if (view === "student-detail" && !state.studentId) view = "students";
   state.view = view;
   if (options.syncHistory !== false) syncRoute();
-  const mainView = ["building-detail", "room-detail"].includes(view) ? "buildings" : view === "student-detail" ? "students" : view;
-  document.querySelectorAll("[data-view]").forEach(node => node.classList.toggle("active", node.dataset.view === mainView));
-  document.querySelector("#current-page-title").textContent = titles[view] || titles.dashboard;
-  renderBreadcrumbs([{ label: "Genel Bakış", view: "dashboard" }, { label: titles[view] || titles.dashboard }]);
+  else if (requestedView !== view) syncRoute({ replace: true });
+  const mainView = view === "building-detail" ? "buildings" : view === "room-detail" ? (state.bedId ? "beds" : "rooms") : view === "student-detail" ? "students" : view;
+  document.querySelectorAll("#main-nav .nav-item[data-view]").forEach(node => node.classList.toggle("active", node.dataset.view === mainView));
+  renderBreadcrumbs([{ label: "Yurt Yönetimi" }, { label: titles[view] || titles.dashboard }]);
   document.querySelector("#sidebar").classList.remove("open");
+  activeViewController?.abort();
+  const requestId = ++activeViewRequestId;
+  activeViewController = new AbortController();
   page.innerHTML = `<section class="page-skeleton" role="status" aria-label="Bilgiler yükleniyor"><span class="skeleton-line"></span><span class="skeleton-block"></span><span class="skeleton-block"></span></section>`;
   try {
     switch (view) {
       case "profile": await renderProfile(); break;
       case "students": await renderStudents(); break;
       case "student-detail": await renderStudentDetails(state.studentId); break;
-      case "rooms": case "buildings": await renderBuildings(); break;
+      case "buildings": await renderBuildings(); break;
+      case "rooms": await renderRoomsDirectory(); break;
+      case "beds": await renderBedsDirectory(); break;
       case "building-detail": await renderBuildingDetails(state.buildingId); break;
       case "room-detail": await renderRoomDetails(state.buildingId, state.roomId); break;
       case "assignments": await renderAssignments(); break;
@@ -331,7 +395,7 @@ async function loadView(view, options = {}) {
       default: await renderDashboard(); break;
     }
   } catch (error) {
-    if (document.querySelector("#app-shell").hidden) return;
+    if (requestId !== activeViewRequestId || error.name === "AbortError" || document.querySelector("#app-shell").hidden) return;
     page.innerHTML = `<section class="panel empty-state"><span class="empty-icon">!</span><strong>Bu bölüm yüklenemedi</strong><p>${esc(error.message)}</p><button class="button button-secondary" data-reload>Yeniden dene</button></section>`;
   }
 }
@@ -352,10 +416,6 @@ const personName = value => `${value?.firstName || ""} ${value?.lastName || ""}`
 async function renderDashboard() {
   const [summary, buildings, rooms] = await Promise.all([api("/api/summary"), api("/api/buildings/"), api("/api/rooms/")]);
   const buildingRows = buildings.filter(building => building.isActive).map(building => ({ building, stats: buildingOccupancy(building, rooms) }));
-  const activeBedCount = buildingRows.reduce((sum, item) => sum + item.stats.usableBeds, 0);
-  const occupiedBedCount = buildingRows.reduce((sum, item) => sum + item.stats.occupiedBeds, 0);
-  const availableBedCount = Math.max(0, activeBedCount - occupiedBedCount);
-  const pct = activeBedCount ? Math.round(occupiedBedCount * 1000 / activeBedCount) / 10 : 0;
   const recentStudents = summary.recentRegistrations || [];
   const studentRows = recentStudents.map(student => `<tr>
     <td><div class="table-name"><span class="mini-avatar">${esc(initials(personName(student)))}</span><span><button class="table-name-link" type="button" data-view-student="${student.studentID}">${esc(personName(student))}</button><br><small>${esc(student.studentNumber)}</small></span></div></td>
@@ -371,25 +431,47 @@ async function renderDashboard() {
     return `<tr><td>${esc(tableName)}</td><td>${esc(operation)}</td><td>${esc(item.recordID)}</td><td>${dateTime(item.changedAt)}</td></tr>`;
   });
   const metrics = [
-    metric("Aktif öğrenci", summary.activeStudents, "students", "blue", `${number(summary.totalStudents)} kayıtlı öğrenci`, "students"),
-    metric("Yurt binası", buildings.length, "building", "teal", `${number(summary.totalRooms)} oda`, "buildings"),
-    metric("Kullanılabilir yatak", activeBedCount, "bed", "orange", `${number(occupiedBedCount)} dolu · ${number(availableBedCount)} boş`, "buildings"),
-    metric("Genel doluluk", `%${number(pct)}`, "chart", "blue", `${number(occupiedBedCount)} / ${number(activeBedCount)} kullanılabilir yatak`, "buildings")
+    metric("Toplam öğrenci", summary.totalStudents, "students", "blue", "Kayıtlı öğrenci sayısı", "students"),
+    metric("Aktif öğrenci", summary.activeStudents, "students", "teal", "Etkin durumdaki öğrenciler", "students"),
+    metric("Bina", summary.totalBuildings, "building", "blue", "Kayıtlı yurt binası", "buildings"),
+    metric("Oda", summary.totalRooms, "building", "teal", "Kayıtlı yurt odası", "rooms"),
+    metric("Toplam yatak", summary.totalBeds, "bed", "orange", `${number(summary.activeBeds)} kullanılabilir yatak`, "beds"),
+    metric("Dolu yatak", summary.occupiedBeds, "bed", "blue", "Etkin ataması bulunan yataklar", "beds"),
+    metric("Boş yatak", summary.availableBeds, "bed", "teal", "Atamaya açık kullanılabilir yataklar", "beds"),
+    metric("Genel doluluk", `%${number(summary.occupancyPercent)}`, "chart", "blue", `${number(summary.occupiedBeds)} / ${number(summary.activeBeds)} kullanılabilir yatak`, "beds")
   ];
   const financialMetrics = summary.financeAvailable ? `
     ${metric("Tahsil edilen", money(summary.totalPayments), "wallet", "teal", `${number(summary.paymentCount)} kayıtlı ödeme`, "finance")}
     ${metric("Açık bakiye", money(summary.outstandingBalance), "clock", "red", `${money(summary.overdueBalance)} gecikmiş bakiye`, "finance")}` : "";
   const occupancyRows = buildingRows.slice(0, 6).map(({ building, stats }) => `<button class="occupancy-building-row" type="button" data-open-building="${building.buildingID}"><span class="occupancy-building-name">${esc(building.buildingName)}<small>${number(stats.rooms.length)} oda · ${number(stats.usableBeds)} yatak</small></span><span class="occupancy-building-track" aria-label="Yüzde ${number(stats.occupancyPercent)} dolu"><span style="width:${stats.occupancyPercent}%"></span></span><strong>%${number(stats.occupancyPercent)}</strong>${icon("chevronRight", 17)}</button>`);
-  const quickActions = isManager() ? `<div class="quick-action-row">${openButton("student", "Öğrenci kaydı")}${openButton("room", "Oda ekle")}</div>` : "";
+  const quickActions = [
+    ...(isManager() ? [{ type: "student", label: "Öğrenci kaydı" }, { type: "building", label: "Bina ekle" }, { type: "room", label: "Oda ekle" }, { type: "bed", label: "Yatak ekle" }, { type: "assignment", label: "Yatak ata" }, { type: "movement", label: "Giriş / çıkış kaydet" }] : []),
+    ...(isFinance() ? [{ type: "payment", label: "Ödeme kaydet" }] : [])
+  ].map(action => openButton(action.type, action.label)).join("");
+  const managementCards = [
+    moduleCard("Binalar", "Yurt binaları ve adresleri", `${number(summary.totalBuildings)} bina`, "building", "buildings"),
+    moduleCard("Odalar", "Kat ve oda envanteri", `${number(summary.totalRooms)} oda`, "building", "rooms"),
+    moduleCard("Yataklar", "Doluluk ve kullanılabilir kapasite", `${number(summary.occupiedBeds)} dolu · ${number(summary.availableBeds)} boş`, "bed", "beds"),
+    moduleCard("Öğrenciler", "Kayıtlar ve öğrenci profilleri", `${number(summary.activeStudents)} aktif öğrenci`, "students", "students"),
+    ...(isManager() ? [moduleCard("Yatak atamaları", "Güncel ve geçmiş yerleşimler", "Atama kayıtlarını yönet", "arrow", "assignments")] : []),
+    ...(isFinance() ? [moduleCard("Ödemeler", "Tahsilatlar ve açık bakiyeler", summary.financeAvailable ? `${number(summary.paymentCount)} ödeme kaydı` : "Finans kayıtlarını görüntüle", "wallet", "finance")] : []),
+    ...(isManager() ? [moduleCard("Giriş / çıkış", "Öğrenci hareket kayıtları", "Hareketleri görüntüle", "clock", "operations"), moduleCard("İzinler", "İzin talepleri ve kararlar", "İzin işlemlerini yönet", "clock", "operations"), moduleCard("Personel", "Görevli kullanıcılar", "Personel kayıtlarını görüntüle", "students", "staff")] : []),
+    moduleCard("Raporlar", "Doluluk ve dönemsel özetler", "Rapor merkezini aç", "chart", "reports")
+  ].join("");
   const emptyState = !summary.hasOperationalData ? `<section class="setup-callout"><span class="setup-icon">${icon("building", 26)}</span><div><p class="section-eyebrow">BAŞLANGIÇ</p><h2>Yurt yönetimine hazır</h2><p>İlk bina, oda ve öğrenci kayıtlarını eklediğinizde operasyon özeti burada görünür.</p></div>${isManager() ? openButton("building", "İlk binayı ekle") : ""}</section>` : "";
   page.innerHTML = `${heading("Yurt genel görünümü", "Bugünkü yurt kapasitesi ve operasyon kayıtları.", isManager() ? openButton("student", "Öğrenci ekle") : "")}
     ${emptyState}<section class="metric-grid dashboard-metrics">${metrics.join("")}${financialMetrics}</section>
+    <section class="management-center"><header class="section-toolbar"><div><h2>Yönetim merkezi</h2><p>Rolünüze açık modüllere ve sık kullanılan işlemlere buradan ulaşın.</p></div></header><div class="management-card-grid">${managementCards}</div>${quickActions ? `<div class="quick-action-panel"><div><h3>Hızlı işlemler</h3><p>Yetkiniz olan kayıt ve operasyonları başlatın.</p></div><div class="quick-action-row">${quickActions}</div></div>` : ""}</section>
     <section class="dashboard-grid dashboard-panels">
-      <article class="panel dashboard-panel"><header class="panel-header"><div><h2 class="panel-title">Bina dolulukları</h2><p class="panel-subtitle">Kullanılabilir yataklar üzerindeki güncel atamalar</p></div><button class="text-link" data-view="buildings">Tüm binalar ${icon("arrow", 16)}</button></header><div class="panel-body">${occupancyRows.length ? `<div class="occupancy-building-list">${occupancyRows.join("")}</div>` : empty("Bina verisi bulunmuyor", isManager() ? "İlk bina kaydını oluşturabilirsiniz." : "Bir yönetici bina eklediğinde burada görünecek.")}${quickActions}</div></article>
+      <article class="panel dashboard-panel"><header class="panel-header"><div><h2 class="panel-title">Bina dolulukları</h2><p class="panel-subtitle">Kullanılabilir yataklar üzerindeki güncel atamalar</p></div><button class="text-link" data-view="buildings">Tüm binalar ${icon("arrow", 16)}</button></header><div class="panel-body">${occupancyRows.length ? `<div class="occupancy-building-list">${occupancyRows.join("")}</div>` : empty("Bina verisi bulunmuyor", isManager() ? "İlk bina kaydını oluşturabilirsiniz." : "Bir yönetici bina eklediğinde burada görünecek.")}</div></article>
       <article class="panel dashboard-panel"><header class="panel-header"><div><h2 class="panel-title">Son öğrenci kayıtları</h2><p class="panel-subtitle">Yeni oluşturulan kayıtlar</p></div><button class="text-link" data-view="students">Öğrenci listesi ${icon("arrow", 16)}</button></header>${recentStudents.length ? table(["ÖĞRENCİ", "KAYIT TARİHİ", "DURUM"], studentRows) : `<div class="panel-body">${empty("Henüz öğrenci kaydı yok", isManager() ? "Öğrenci ekle eylemiyle başlayabilirsiniz." : "Kayıt oluştuğunda burada görünür.")}</div>`}</article>
       ${isManager() ? `<article class="panel dashboard-panel"><header class="panel-header"><div><h2 class="panel-title">Son hareketler</h2><p class="panel-subtitle">Giriş ve çıkış kayıtları</p></div><button class="text-link" data-view="operations">Tüm hareketler ${icon("arrow", 16)}</button></header>${movementRows.length ? table(["ÖĞRENCİ", "HAREKET", "ZAMAN"], movementRows) : `<div class="panel-body">${empty("Hareket kaydı yok", "Yeni giriş ve çıkışlar burada listelenir.")}</div>`}</article>` : ""}
       ${isAdmin() ? `<article class="panel dashboard-panel"><header class="panel-header"><div><h2 class="panel-title">Son sistem işlemleri</h2><p class="panel-subtitle">Denetim kayıtlarından</p></div><button class="text-link" data-view="audit">Denetim geçmişi ${icon("arrow", 16)}</button></header>${operationRows.length ? table(["KAYIT TÜRÜ", "İŞLEM", "KAYIT NO", "ZAMAN"], operationRows) : `<div class="panel-body">${empty("Denetim kaydı yok", "İşlemler oluştukça burada listelenir.")}</div>`}</article>` : ""}
     </section>`;
+}
+
+function moduleCard(title, description, summary, iconName, view) {
+  return `<button class="management-card" type="button" data-view="${esc(view)}"><span class="management-card-icon">${icon(iconName, 20)}</span><span class="management-card-copy"><strong>${esc(title)}</strong><small>${esc(description)}</small><b>${esc(summary)}</b></span>${icon("arrow", 17)}</button>`;
 }
 
 function metric(label, value, iconName, color, foot, view = "") {
@@ -425,14 +507,14 @@ async function renderStudents() {
     <section class="panel">${rows.length ? `<div class="table-wrap"><table><thead><tr>${["ÖĞRENCİ", "ODA / YATAK", "E-POSTA", "KAYIT TARİHİ", "DURUM", ""].map(x => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>` : noResults}
       ${response.total > 0 ? `<div class="pagination"><span>${number(start)}–${number(end)} / ${number(response.total)}</span><div class="pagination-controls"><button class="button button-secondary button-small" data-student-page="${response.page - 1}" ${response.page <= 1 ? "disabled" : ""}>${t("students.previous")}</button><span>${t("students.page")} ${number(response.page)} ${t("students.of")} ${number(pageCount)}</span><button class="button button-secondary button-small" data-student-page="${response.page + 1}" ${response.page >= pageCount ? "disabled" : ""}>${t("students.next")}</button></div></div>` : ""}
     </section>`;
-  document.querySelector("#student-search").addEventListener("input", debounce(event => { state.search = event.target.value; state.studentPage = 1; renderStudents(); }, 250));
-  document.querySelector("#student-status").addEventListener("change", event => { state.studentStatus = event.target.value; state.studentPage = 1; renderStudents(); });
+  document.querySelector("#student-search").addEventListener("input", debounce(event => { state.search = event.target.value; state.studentPage = 1; loadView("students", { syncHistory: false }); }, 250));
+  document.querySelector("#student-status").addEventListener("change", event => { state.studentStatus = event.target.value; state.studentPage = 1; loadView("students", { syncHistory: false }); });
   document.querySelector("#student-sort").addEventListener("change", event => {
     const [sort, direction] = event.target.value.split("-");
     state.studentSort = sort;
     state.studentDirection = direction;
     state.studentPage = 1;
-    renderStudents();
+    loadView("students", { syncHistory: false });
   });
 }
 
@@ -503,11 +585,11 @@ function roomCard(room, building) {
 
 async function renderBuildings() {
   const { buildings, rooms } = await loadDormitoryMap();
-  renderBreadcrumbs([{ label: "Genel Bakış", view: "dashboard" }, { label: "Binalar ve odalar" }]);
+  renderBreadcrumbs([{ label: "Genel Bakış", view: "dashboard" }, { label: "Binalar" }]);
   const filteredBuildings = () => buildings.filter(building => `${building.buildingName} ${building.addressLine || ""} ${building.buildingID}`.toLocaleLowerCase("tr-TR").includes((state.buildingSearch || "").toLocaleLowerCase("tr-TR")));
   const activeBedCount = buildings.reduce((sum, building) => sum + buildingOccupancy(building, rooms).usableBeds, 0);
   const availableBedCount = buildings.reduce((sum, building) => sum + buildingOccupancy(building, rooms).availableBeds, 0);
-  page.innerHTML = `${heading("Binalar ve odalar", "Yurt kapasitesini binadan yatağa, her düzeyde güncel verilerle izleyin.", isManager() ? openButton("building", "Bina ekle") : "")}
+  page.innerHTML = `${heading("Binalar", "Yurt binalarını, adresleri ve toplam kapasiteleri görüntüleyin.", isManager() ? openButton("building", "Bina ekle") : "")}
     <section class="building-overview-strip" aria-label="Yurt kapasite özeti"><div><span>Toplam bina</span><strong>${number(buildings.length)}</strong></div><div><span>Toplam oda</span><strong>${number(rooms.length)}</strong></div><div><span>Kullanılabilir yatak</span><strong>${number(activeBedCount)}</strong></div><div><span>Boş yatak</span><strong>${number(availableBedCount)}</strong></div></section>
     <div class="section-toolbar"><div><h2>Yurt binaları</h2><p id="building-count"></p></div><label class="search-control">${icon("search", 18)}<input id="building-search" class="search-input" value="${esc(state.buildingSearch)}" placeholder="Bina veya adres ara" aria-label="Bina ara"></label></div>
     <section class="building-grid" id="building-grid"></section>`;
@@ -518,6 +600,80 @@ async function renderBuildings() {
   };
   document.querySelector("#building-search")?.addEventListener("input", event => { state.buildingSearch = event.target.value; paintBuildings(); });
   paintBuildings();
+}
+
+async function renderRoomsDirectory() {
+  const { buildings, rooms } = await loadDormitoryMap();
+  renderBreadcrumbs([{ label: "Genel Bakış", view: "dashboard" }, { label: "Odalar" }]);
+  const floors = [...new Set(rooms.map(room => room.floorNumber).filter(value => value !== null))].sort((a, b) => a - b);
+  const floorOptions = floors.map(floor => `<option value="${floor}" ${state.roomDirectoryFloor === String(floor) ? "selected" : ""}>${number(floor)}. kat</option>`).join("");
+  const buildingOptions = buildings.map(building => `<option value="${building.buildingID}" ${state.roomBuildingId === String(building.buildingID) ? "selected" : ""}>${esc(building.buildingName)}</option>`).join("");
+  const filteredRooms = () => rooms.filter(room => {
+    const building = buildings.find(item => item.buildingID === room.buildingID);
+    if (!building) return false;
+    const stats = roomOccupancy(building, room);
+    return (state.roomBuildingId === "all" || state.roomBuildingId === String(room.buildingID))
+      && (state.roomDirectoryFloor === "all" || String(room.floorNumber ?? "bilinmiyor") === state.roomDirectoryFloor)
+      && (state.roomDirectoryStatus === "all" || stats.status === state.roomDirectoryStatus)
+      && `${room.roomNumber} ${room.roomType || ""} ${building.buildingName}`.toLocaleLowerCase("tr-TR").includes((state.roomDirectorySearch || "").toLocaleLowerCase("tr-TR"));
+  });
+  const availableBeds = rooms.reduce((total, room) => {
+    const building = buildings.find(item => item.buildingID === room.buildingID);
+    return total + (building ? roomOccupancy(building, room).availableBeds : 0);
+  }, 0);
+  page.innerHTML = `${heading("Odalar", "Bina, kat, doluluk ve yatak durumuna göre odaları inceleyin.", isManager() ? openButton("room", "Oda ekle") : "")}
+    <section class="building-overview-strip" aria-label="Oda kapasite özeti"><div><span>Toplam oda</span><strong>${number(rooms.length)}</strong></div><div><span>Bina</span><strong>${number(buildings.length)}</strong></div><div><span>Boş yatak</span><strong>${number(availableBeds)}</strong></div><div><span>Etkin oda</span><strong>${number(rooms.filter(room => room.isActive).length)}</strong></div></section>
+    <div class="section-toolbar room-directory-toolbar"><div><h2>Oda envanteri</h2><p id="room-directory-count"></p></div><div class="room-controls"><label class="search-control">${icon("search", 18)}<input id="room-directory-search" class="search-input" value="${esc(state.roomDirectorySearch)}" placeholder="Oda veya bina ara" aria-label="Oda veya bina ara"></label><label class="sr-only" for="room-directory-building">Bina filtresi</label><select id="room-directory-building" class="filter-select"><option value="all">Tüm binalar</option>${buildingOptions}</select><label class="sr-only" for="room-directory-floor">Kat filtresi</label><select id="room-directory-floor" class="filter-select"><option value="all">Tüm katlar</option>${floorOptions}<option value="bilinmiyor" ${state.roomDirectoryFloor === "bilinmiyor" ? "selected" : ""}>Kat bilgisi yok</option></select><label class="sr-only" for="room-directory-status">Oda durumu</label><select id="room-directory-status" class="filter-select"><option value="all">Tüm durumlar</option><option value="empty" ${state.roomDirectoryStatus === "empty" ? "selected" : ""}>Boş</option><option value="partial" ${state.roomDirectoryStatus === "partial" ? "selected" : ""}>Kısmen dolu</option><option value="full" ${state.roomDirectoryStatus === "full" ? "selected" : ""}>Dolu</option><option value="unavailable" ${state.roomDirectoryStatus === "unavailable" ? "selected" : ""}>Kullanım dışı</option></select></div></div>
+    <section class="room-card-grid" id="room-directory-grid"></section>`;
+  const paintRooms = () => {
+    const filtered = filteredRooms();
+    document.querySelector("#room-directory-count").textContent = `${number(filtered.length)} / ${number(rooms.length)} oda listeleniyor`;
+    document.querySelector("#room-directory-grid").innerHTML = filtered.map(room => roomCard(room, buildings.find(item => item.buildingID === room.buildingID))).join("") || empty("Bu filtrede oda bulunmuyor", "Bina, kat, durum veya arama ölçütlerini değiştirebilirsiniz.");
+  };
+  document.querySelector("#room-directory-search")?.addEventListener("input", event => {
+    state.roomDirectorySearch = event.target.value;
+    syncRoute({ replace: true });
+    paintRooms();
+  });
+  document.querySelector("#room-directory-building")?.addEventListener("change", event => { state.roomBuildingId = event.target.value; syncRoute({ replace: true }); paintRooms(); });
+  document.querySelector("#room-directory-floor")?.addEventListener("change", event => { state.roomDirectoryFloor = event.target.value; syncRoute({ replace: true }); paintRooms(); });
+  document.querySelector("#room-directory-status")?.addEventListener("change", event => { state.roomDirectoryStatus = event.target.value; syncRoute({ replace: true }); paintRooms(); });
+  paintRooms();
+}
+
+async function renderBedsDirectory() {
+  const { buildings, rooms } = await loadDormitoryMap();
+  renderBreadcrumbs([{ label: "Genel Bakış", view: "dashboard" }, { label: "Yataklar" }]);
+  const buildingMap = new Map(buildings.map(building => [building.buildingID, building]));
+  const beds = rooms.flatMap(room => room.beds.map(bed => ({ bed, room, building: buildingMap.get(room.buildingID) }))).filter(item => item.building);
+  const statusOf = item => !item.building.isActive || !item.room.isActive || !item.bed.isActive ? "unavailable" : item.bed.student ? "occupied" : "free";
+  const filteredBeds = () => beds.filter(item => {
+    const status = statusOf(item);
+    return (state.bedBuildingId === "all" || state.bedBuildingId === String(item.building.buildingID))
+      && (state.bedStatus === "all" || state.bedStatus === status)
+      && `${item.bed.bedNumber} ${item.room.roomNumber} ${item.building.buildingName} ${item.bed.student ? `${item.bed.student.firstName} ${item.bed.student.lastName}` : ""}`.toLocaleLowerCase("tr-TR").includes((state.bedSearch || "").toLocaleLowerCase("tr-TR"));
+  });
+  const counts = { free: 0, occupied: 0, unavailable: 0 };
+  beds.forEach(item => counts[statusOf(item)]++);
+  const buildingOptions = buildings.map(building => `<option value="${building.buildingID}" ${state.bedBuildingId === String(building.buildingID) ? "selected" : ""}>${esc(building.buildingName)}</option>`).join("");
+  page.innerHTML = `${heading("Yataklar", "Yatakları bina ve oda hiyerarşisi içinde, güncel atama durumlarıyla izleyin.")}
+    <section class="building-overview-strip bed-overview-strip" aria-label="Yatak durumu özeti"><div><span>Toplam yatak</span><strong>${number(beds.length)}</strong></div><div><span>Boş</span><strong>${number(counts.free)}</strong></div><div><span>Dolu</span><strong>${number(counts.occupied)}</strong></div><div><span>Kullanım dışı</span><strong>${number(counts.unavailable)}</strong></div></section>
+    <div class="section-toolbar room-directory-toolbar"><div><h2>Yatak envanteri</h2><p id="bed-directory-count"></p></div><div class="room-controls"><label class="search-control">${icon("search", 18)}<input id="bed-directory-search" class="search-input" value="${esc(state.bedSearch)}" placeholder="Yatak, oda veya bina ara" aria-label="Yatak, oda veya bina ara"></label><label class="sr-only" for="bed-directory-building">Bina filtresi</label><select id="bed-directory-building" class="filter-select"><option value="all">Tüm binalar</option>${buildingOptions}</select><label class="sr-only" for="bed-directory-status">Yatak durumu</label><select id="bed-directory-status" class="filter-select"><option value="all">Tüm durumlar</option><option value="free" ${state.bedStatus === "free" ? "selected" : ""}>Boş</option><option value="occupied" ${state.bedStatus === "occupied" ? "selected" : ""}>Dolu</option><option value="unavailable" ${state.bedStatus === "unavailable" ? "selected" : ""}>Kullanım dışı</option></select></div></div>
+    <section class="bed-directory-grid" id="bed-directory-grid"></section>`;
+  const paintBeds = () => {
+    const filtered = filteredBeds();
+    document.querySelector("#bed-directory-count").textContent = `${number(filtered.length)} / ${number(beds.length)} yatak listeleniyor`;
+    document.querySelector("#bed-directory-grid").innerHTML = filtered.map(item => {
+      const status = statusOf(item);
+      const label = status === "unavailable" ? "Kullanım dışı" : status === "occupied" ? "Dolu" : "Boş";
+      const resident = item.bed.student;
+      return `<button class="bed-directory-card is-${status}" type="button" data-open-bed-room="${item.bed.bedID}" data-building-id="${item.building.buildingID}" data-room-id="${item.room.roomID}" aria-label="${esc(item.building.buildingName)}, oda ${esc(item.room.roomNumber)}, yatak ${esc(item.bed.bedNumber)}: ${label}"><span class="bed-directory-icon">${icon("bed", 22)}</span><span class="bed-directory-copy"><strong>${esc(item.bed.bedNumber)}</strong><span>${esc(item.building.buildingName)} · Oda ${esc(item.room.roomNumber)}</span>${resident ? `<small>${isManager() ? esc(`${resident.firstName} ${resident.lastName}`) : "Atanmış öğrenci"}</small>` : `<small>Atanmış öğrenci yok</small>`}</span><span class="status-pill bed-status-${status}">${label}</span>${icon("chevronRight", 17)}</button>`;
+    }).join("") || empty("Bu filtrede yatak bulunmuyor", "Bina veya yatak durumu filtresini değiştirebilirsiniz.");
+  };
+  document.querySelector("#bed-directory-search")?.addEventListener("input", event => { state.bedSearch = event.target.value; syncRoute({ replace: true }); paintBeds(); });
+  document.querySelector("#bed-directory-building")?.addEventListener("change", event => { state.bedBuildingId = event.target.value; syncRoute({ replace: true }); paintBeds(); });
+  document.querySelector("#bed-directory-status")?.addEventListener("change", event => { state.bedStatus = event.target.value; syncRoute({ replace: true }); paintBeds(); });
+  paintBeds();
 }
 
 async function renderBuildingDetails(buildingId) {
@@ -567,17 +723,21 @@ async function renderRoomDetails(buildingId, roomId) {
     const resident = bed.student;
     const label = unavailable ? "Kullanım dışı" : resident ? "Dolu" : "Boş";
     const action = unavailable ? "" : resident ? `data-bed-student="${resident.studentID}"` : isManager() ? `data-assign-bed="${bed.bedID}"` : "";
-    return `<button class="bed-detail-card ${unavailable ? "is-unavailable" : resident ? "is-occupied" : "is-free"}" type="button" ${action} ${!action ? "disabled" : ""} aria-label="${esc(bed.bedNumber)} numaralı yatak: ${label}">
+    return `<button class="bed-detail-card ${unavailable ? "is-unavailable" : resident ? "is-occupied" : "is-free"}${state.bedId === bed.bedID ? " is-selected" : ""}" type="button" data-bed-detail-id="${bed.bedID}" ${action} ${!action ? "disabled" : ""} aria-label="${esc(bed.bedNumber)} numaralı yatak: ${label}">
       <span class="bed-detail-icon">${icon("bed", 26)}</span><strong>${esc(bed.bedNumber)}</strong><span class="bed-state-label">${label}</span>${resident ? `<span class="bed-resident">${isManager() ? esc(`${resident.firstName} ${resident.lastName}`) : "Atanmış öğrenci"}${resident.startDate ? `<small>Atama ${date(resident.startDate)}</small>` : ""}</span>` : isManager() && !unavailable ? `<span class="bed-action-hint">Öğrenci yerleştir</span>` : ""}
     </button>`;
   }).join("");
   const residents = beds.filter(bed => bed.isActive && bed.student);
-  renderBreadcrumbs([{ label: "Genel Bakış", view: "dashboard" }, { label: "Binalar", view: "buildings" }, { label: building.buildingName, view: "building-detail", buildingId }, { label: `Oda ${room.roomNumber}` }]);
+  const contextBreadcrumb = state.bedId
+    ? [{ label: "Yataklar", view: "beds" }]
+    : [{ label: "Binalar", view: "buildings" }];
+  renderBreadcrumbs([{ label: "Genel Bakış", view: "dashboard" }, ...contextBreadcrumb, { label: building.buildingName, view: "building-detail", buildingId }, { label: `Oda ${room.roomNumber}` }]);
   page.innerHTML = `<div class="detail-backline"><button class="button button-quiet" type="button" data-route-back="building-detail" data-building-id="${buildingId}">${icon("back", 17)} ${esc(building.buildingName)} odalarına dön</button>${statusPill(room.isActive && building.isActive ? "Active" : "Inactive")}</div>
     ${heading(`Oda ${room.roomNumber}`, `${esc(building.buildingName)} · ${esc(floor)} · ${esc(room.roomType || "Oda")}`, isManager() ? openButton("bed", "Yatak ekle") : "")}
     <section class="room-detail-summary"><article><span>Kullanılabilir kapasite</span><strong>${number(stats.usableBeds)}</strong></article><article><span>Dolu yatak</span><strong>${number(stats.occupiedBeds)}</strong></article><article><span>Boş yatak</span><strong>${number(stats.availableBeds)}</strong></article><article><span>Kullanım dışı</span><strong>${number(stats.unavailableBeds)}</strong></article><article><span>Mevcut sakin</span><strong>${number(residents.length)}</strong></article></section>
     <section class="panel room-inventory-panel"><header class="panel-header"><div><h2 class="panel-title">Yatak envanteri</h2><p class="panel-subtitle">Atamalar mevcut yurt iş akışından kaydedilir.</p></div><span class="status-text status-${roomStatusClass[stats.status]}">${esc(roomStatusLabels[stats.status])}</span></header><div class="bed-detail-grid">${bedCards || empty("Yatak tanımlanmamış", isManager() ? "Bu odaya yatak ekleyebilirsiniz." : "Yatak kaydı bulunmuyor.")}</div></section>
     ${residents.length ? `<section class="panel resident-panel"><header class="panel-header"><div><h2 class="panel-title">Mevcut sakinler</h2><p class="panel-subtitle">Etkin yatak atamalarına göre</p></div><span class="count-badge">${number(residents.length)}</span></header><div class="resident-list">${residents.map(bed => `<button type="button" class="resident-row" data-bed-student="${bed.student.studentID}"><span class="resident-avatar">${esc(initials(`${bed.student.firstName} ${bed.student.lastName}`))}</span><span><strong>${esc(`${bed.student.firstName} ${bed.student.lastName}`)}</strong><small>${esc(bed.student.studentNumber)} · ${esc(bed.bedNumber)} numaralı yatak${bed.student.startDate ? ` · Atama ${date(bed.student.startDate)}` : ""}</small></span>${icon("chevronRight", 18)}</button>`).join("")}</div></section>` : ""}`;
+  if (state.bedId) page.querySelector(`[data-bed-detail-id="${state.bedId}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
 }
 
 async function renderAssignments() {
@@ -742,6 +902,10 @@ async function handleClick(event) {
   }
   const openBuilding = event.target.closest("[data-open-building]");
   if (openBuilding) return navigate("building-detail", { buildingId: Number(openBuilding.dataset.openBuilding) });
+  const openBedRoom = event.target.closest("[data-open-bed-room]");
+  if (openBedRoom) return navigate("room-detail", {
+    buildingId: Number(openBedRoom.dataset.buildingId), roomId: Number(openBedRoom.dataset.roomId), bedId: Number(openBedRoom.dataset.openBedRoom)
+  });
   const openRoom = event.target.closest("[data-open-room]");
   if (openRoom) return navigate("room-detail", { buildingId: Number(openRoom.dataset.buildingId), roomId: Number(openRoom.dataset.openRoom) });
   const assignBed = event.target.closest("[data-assign-bed]");
@@ -757,7 +921,7 @@ async function handleClick(event) {
   const studentPage = event.target.closest("[data-student-page]");
   if (studentPage) {
     state.studentPage = Number(studentPage.dataset.studentPage);
-    return renderStudents();
+    return loadView("students", { syncHistory: false });
   }
   const open = event.target.closest("[data-open]");
   if (open) {

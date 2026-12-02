@@ -818,3 +818,56 @@ textarea { min-height: 96px; }
   .account-dropdown { width: min(218px, calc(100vw - 28px)); }
   .sidebar-account .account-dropdown { left: 0; right: 0; width: auto; }
 }
+
+.management-center { margin: 22px 0 28px; }
+.management-center > .section-toolbar { margin: 0 0 12px; }
+.management-center > .section-toolbar h2, .quick-action-panel h3 { margin: 0 0 5px; color: var(--ink); font-size: 17px; letter-spacing: -.02em; }
+.management-center > .section-toolbar p, .quick-action-panel p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.management-card-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 11px; }
+.management-card { min-width: 0; min-height: 96px; display: flex; align-items: center; gap: 11px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--muted); text-align: left; box-shadow: 0 4px 15px rgba(30, 42, 77, .025); transition: border-color .15s ease, transform .15s ease, box-shadow .15s ease; }
+.management-card:hover, .management-card:focus-visible { border-color: #b7c2ff; transform: translateY(-2px); box-shadow: var(--shadow); outline: none; }
+.management-card > .icon:last-child { flex: 0 0 auto; color: #99a1b6; }
+.management-card-icon { width: 38px; height: 38px; display: grid; flex: 0 0 auto; place-items: center; border-radius: 11px; background: var(--blue-soft); color: var(--blue); }
+.management-card-copy { min-width: 0; display: grid; gap: 4px; flex: 1; }
+.management-card-copy strong { color: var(--ink); font-size: 13px; }
+.management-card-copy small { overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.management-card-copy b { color: #5864a8; font-size: 10px; font-weight: 700; }
+.quick-action-panel { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-top: 13px; padding: 17px; border: 1px solid #e4e8fa; border-radius: 12px; background: linear-gradient(110deg, #fff, #f7f8ff); }
+.quick-action-panel > div:first-child { flex: 0 0 auto; }
+.quick-action-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.quick-action-row .button { min-height: 35px; padding: 8px 10px; font-size: 10px; }
+.room-directory-toolbar { align-items: flex-end; }
+.room-directory-toolbar .room-controls { flex-wrap: wrap; }
+.room-directory-toolbar .search-control { min-width: 220px; }
+.room-directory-toolbar .filter-select { min-width: 140px; }
+.bed-directory-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.bed-directory-card { min-width: 0; display: flex; align-items: center; gap: 11px; padding: 13px; border: 1px solid var(--line); border-radius: 11px; background: var(--paper); color: var(--muted); text-align: left; transition: border-color .15s ease, transform .15s ease, box-shadow .15s ease; }
+.bed-directory-card:hover, .bed-directory-card:focus-visible { border-color: #b7c2ff; transform: translateY(-1px); box-shadow: var(--shadow); outline: none; }
+.bed-directory-icon { width: 39px; height: 39px; display: grid; flex: 0 0 auto; place-items: center; border-radius: 11px; background: var(--teal-soft); color: var(--teal); }
+.bed-directory-card.is-occupied .bed-directory-icon { color: var(--blue); background: var(--blue-soft); }
+.bed-directory-card.is-unavailable .bed-directory-icon { color: #81889b; background: #f0f1f5; }
+.bed-directory-card .bed-status-occupied { color: #5263ca; border-color: #dce1ff; background: #f1f3ff; }
+.bed-directory-card .bed-status-unavailable { color: #788199; border-color: #dfe5e8; background: #f2f5f6; }
+.bed-directory-copy { min-width: 0; display: grid; flex: 1; gap: 4px; }
+.bed-directory-copy strong { color: var(--ink); font-size: 13px; }
+.bed-directory-copy span, .bed-directory-copy small { overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.bed-directory-card > .status-pill { flex: 0 0 auto; font-size: 9px; }
+.bed-directory-card > .icon:last-child { flex: 0 0 auto; }
+.bed-detail-card.is-selected { outline: 3px solid rgba(82, 108, 240, .25); border-color: var(--blue); box-shadow: 0 0 0 5px rgba(82, 108, 240, .08); }
+@media (max-width: 1120px) {
+  .management-card-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .bed-directory-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .quick-action-panel { align-items: flex-start; flex-direction: column; }
+  .quick-action-row { justify-content: flex-start; }
+}
+@media (max-width: 820px) {
+  .management-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .management-card-grid, .bed-directory-grid { grid-template-columns: 1fr; }
+  .management-card { min-height: 82px; }
+  .room-directory-toolbar .room-controls { align-items: stretch; }
+  .room-directory-toolbar .search-control, .room-directory-toolbar .filter-select { min-width: 0; width: 100%; }
+  .quick-action-row { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .quick-action-row .button { width: 100%; }
+}
